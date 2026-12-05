@@ -114,16 +114,16 @@ jobs:
       id: go-test-coverage
       with:
         path: ~/go/bin/go-test-coverage
-        key: go-test-coverage-2.21.0
+        key: go-test-coverage-2.23.1
     - name: Install go-test-coverage
       if: steps.go-test-coverage.outputs.cache-hit != 'true'
-      run: go install github.com/vladopajic/go-test-coverage/v2@v2.21.0
+      run: go install github.com/vladopajic/go-test-coverage/v2@v2.23.1
     - name: Save go-test-coverage
       if: steps.go-test-coverage.outputs.cache-hit != 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
       with:
         path: ~/go/bin/go-test-coverage
-        key: go-test-coverage-2.21.0
+        key: go-test-coverage-2.23.1
     - name: Run tests with coverage
       run: gotestsum --junitfile unit-tests.xml --format testdox -- -race -count=1 -coverprofile=coverage.out -coverpkg=./... ./...
     - name: Display coverage
@@ -197,7 +197,7 @@ jobs:
           ~/go/bin/deadcode
           ~/go/bin/nilaway
           ~/go/bin/shfmt
-        key: analysis-tools-govulncheck-1.9.0-deadcode-0.52.0-nilaway-20260918162853-acb8859b9031-shfmt-3.14.1
+        key: analysis-tools-govulncheck-1.10.0-deadcode-0.53.0-nilaway-20261202182446-ebc0be1f5d12-shfmt-3.15.0
     - name: Install analysis tools
       if: >-
         (startsWith(github.ref, 'refs/tags/') ||
@@ -205,10 +205,10 @@ jobs:
         needs.changes.outputs.ci == 'true') &&
         steps.analysis-tools.outputs.cache-hit != 'true'
       run: |
-        go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
-        go install golang.org/x/tools/cmd/deadcode@v0.52.0
-        go install go.uber.org/nilaway/cmd/nilaway@v0.0.0-20260918162853-acb8859b9031
-        go install mvdan.cc/sh/v3/cmd/shfmt@v3.14.1
+        go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+        go install golang.org/x/tools/cmd/deadcode@v0.53.0
+        go install go.uber.org/nilaway/cmd/nilaway@v0.0.0-20261202182446-ebc0be1f5d12
+        go install mvdan.cc/sh/v3/cmd/shfmt@v3.15.0
     - name: Save analysis tools
       if: >-
         (startsWith(github.ref, 'refs/tags/') ||
@@ -222,7 +222,7 @@ jobs:
           ~/go/bin/deadcode
           ~/go/bin/nilaway
           ~/go/bin/shfmt
-        key: analysis-tools-govulncheck-1.9.0-deadcode-0.52.0-nilaway-20260918162853-acb8859b9031-shfmt-3.14.1
+        key: analysis-tools-govulncheck-1.10.0-deadcode-0.53.0-nilaway-20261202182446-ebc0be1f5d12-shfmt-3.15.0
     - name: Run govulncheck
       if: >-
         startsWith(github.ref, 'refs/tags/') ||
@@ -257,7 +257,7 @@ jobs:
       id: shellcheck
       with:
         path: ~/tools/shellcheck
-        key: shellcheck-0.11.0-linux-amd64
+        key: shellcheck-0.12.0-linux-amd64
     - name: Install ShellCheck
       if: >-
         (startsWith(github.ref, 'refs/tags/') ||
@@ -267,8 +267,8 @@ jobs:
       # ubuntu-24.04), which lags the release contributors run locally.
       run: |
         mkdir -p ~/tools
-        curl -sfL https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.gz \
-          | tar -xz -C ~/tools --strip-components=1 shellcheck-v0.11.0/shellcheck
+        curl -sfL https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.x86_64.tar.gz \
+          | tar -xz -C ~/tools --strip-components=1 shellcheck-v0.12.0/shellcheck
         chmod +x ~/tools/shellcheck
     - name: Save ShellCheck
       if: >-
@@ -278,7 +278,7 @@ jobs:
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
       with:
         path: ~/tools/shellcheck
-        key: shellcheck-0.11.0-linux-amd64
+        key: shellcheck-0.12.0-linux-amd64
     - name: ShellCheck
       if: >-
         startsWith(github.ref, 'refs/tags/') ||
@@ -384,7 +384,7 @@ jobs:
         needs.changes.outputs.helm == 'true' ||
         needs.changes.outputs.yaml == 'true' ||
         needs.changes.outputs.md == 'true'
-      uses: crate-ci/typos@276087d9a4f06398b3e04825487805e2d7375888  # v1.52.2
+      uses: crate-ci/typos@530a344fe896d73d3051f14d9985d10463c95fba  # v1.53.0
     - name: Restore hadolint
       if: >-
         startsWith(github.ref, 'refs/tags/') ||
@@ -533,7 +533,7 @@ jobs:
       id: pint
       with:
         path: ~/tools/pint
-        key: pint-0.89.4-linux-amd64
+        key: pint-0.90.0-linux-amd64
     - name: Install pint
       if: >-
         (startsWith(github.ref, 'refs/tags/') ||
@@ -542,7 +542,7 @@ jobs:
         steps.pint.outputs.cache-hit != 'true'
       run: |
         mkdir -p ~/tools
-        curl -sfL https://github.com/cloudflare/pint/releases/download/v0.89.4/pint-0.89.4-linux-amd64.tar.gz \
+        curl -sfL https://github.com/cloudflare/pint/releases/download/v0.90.0/pint-0.90.0-linux-amd64.tar.gz \
           | tar -xz -C ~/tools pint-linux-amd64
         mv ~/tools/pint-linux-amd64 ~/tools/pint
         chmod +x ~/tools/pint
@@ -555,7 +555,7 @@ jobs:
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
       with:
         path: ~/tools/pint
-        key: pint-0.89.4-linux-amd64
+        key: pint-0.90.0-linux-amd64
     - name: Pint (Prometheus rules)
       if: >-
         startsWith(github.ref, 'refs/tags/') ||
@@ -578,7 +578,7 @@ jobs:
       id: helm-docs
       with:
         path: ~/tools/helm-docs
-        key: helm-docs-1.14.2-linux-amd64
+        key: helm-docs-1.15.1-linux-amd64
     - name: Install helm-docs
       if: >-
         (startsWith(github.ref, 'refs/tags/') ||
@@ -587,7 +587,7 @@ jobs:
         steps.helm-docs.outputs.cache-hit != 'true'
       run: |
         mkdir -p ~/tools
-        curl -sfL https://github.com/norwoodj/helm-docs/releases/download/v1.14.2/helm-docs_1.14.2_Linux_x86_64.tar.gz \
+        curl -sfL https://github.com/norwoodj/helm-docs/releases/download/v1.15.1/helm-docs_1.15.1_Linux_x86_64.tar.gz \
           | tar -xz -C ~/tools helm-docs
         chmod +x ~/tools/helm-docs
     - name: Save helm-docs
@@ -599,7 +599,7 @@ jobs:
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
       with:
         path: ~/tools/helm-docs
-        key: helm-docs-1.14.2-linux-amd64
+        key: helm-docs-1.15.1-linux-amd64
     - name: Helm docs up to date
       if: >-
         startsWith(github.ref, 'refs/tags/') ||
@@ -739,19 +739,19 @@ jobs:
       id: test-tools
       with:
         path: ~/tools
-        key: test-tools-oha-1.16.0
+        key: test-tools-oha-1.17.0
     - name: Install tools
       if: steps.test-tools.outputs.cache-hit != 'true'
       run: |
         mkdir -p ~/tools
-        curl -sfL -o ~/tools/oha https://github.com/hatoo/oha/releases/download/v1.16.0/oha-linux-amd64
+        curl -sfL -o ~/tools/oha https://github.com/hatoo/oha/releases/download/v1.17.0/oha-linux-amd64
         chmod +x ~/tools/oha
     - name: Save test tools
       if: steps.test-tools.outputs.cache-hit != 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
       with:
         path: ~/tools
-        key: test-tools-oha-1.16.0
+        key: test-tools-oha-1.17.0
     - name: Install hurl
       # The hurl .deb/.tar.gz builds link libxml2.so.2, which ubuntu-26.04 no
       # longer ships (only libxml2.so.16, and no compat package), so run the
@@ -897,9 +897,9 @@ jobs:
           -l 'app in (k8s-httpcache, k8s-httpcache-tls)' 2>/dev/null || true)
         collected=$(cat /tmp/race-logs/all.log 2>/dev/null || true)
         logs=$(printf '%s\n%s' "$live" "$collected")
-        if printf '%s' "$logs" | grep -q 'WARNING: DATA RACE'; then
+        if grep -q 'WARNING: DATA RACE' <<<"$logs"; then
           echo "::error::race detector reported data race(s) during E2E"
-          printf '%s\n' "$logs" | grep -A 40 -m 5 'WARNING: DATA RACE'
+          grep -A 40 -m 5 'WARNING: DATA RACE' <<<"$logs"
           exit 1
         fi
         echo "No data races detected during E2E."
@@ -970,8 +970,8 @@ jobs:
     - name: Setup BuildKit
       uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
       with:
-        version: v0.38.1
-        driver-opts: image=moby/buildkit:v0.34.1@sha256:99368f3e46177c6405b9740e4461d91cee004128daeecca78d4ceac50ec1da5c
+        version: v0.39.1
+        driver-opts: image=moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
         cache-binary: false
     - name: Docker Login
       uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # v4.8.0
