@@ -830,6 +830,7 @@ func TestRunLoop_ReloadWithFrontends(t *testing.T) {
 	}
 	h.frontendCh <- pods
 	waitFor(t, func() bool { return h.mgr.getReloadCount() >= 1 }, "mgr.Reload called")
+	waitForReloadsTotal(t, h, "success", reloadSuccessBefore, 1)
 
 	mu.Lock()
 	n := len(gotFrontends)
@@ -844,9 +845,6 @@ func TestRunLoop_ReloadWithFrontends(t *testing.T) {
 	}
 	if got := getGauge2Value(t, "frontend", h.serviceName, h.metrics.Endpoints); got != 2 {
 		t.Errorf("endpoints(frontend) = %v, want 2", got)
-	}
-	if delta := getCounterValue(t, "success", h.metrics.VCLReloadsTotal) - reloadSuccessBefore; delta < 1 {
-		t.Errorf("vcl_reloads_total(success) delta = %v, want >= 1", delta)
 	}
 
 	code := wait()
@@ -916,6 +914,7 @@ func TestRunLoop_BackendUpdateTriggersReload(t *testing.T) {
 		endpoints: []watcher.Endpoint{{Host: "10.0.1.1", Port: 8080, Name: "api-0"}},
 	}
 	waitFor(t, func() bool { return h.mgr.getReloadCount() >= 1 }, "mgr.Reload called")
+	waitForReloadsTotal(t, h, "success", reloadSuccessBefore, 1)
 
 	_, renderCount, _ := h.rend.counts()
 	if renderCount < 1 {
@@ -928,9 +927,6 @@ func TestRunLoop_BackendUpdateTriggersReload(t *testing.T) {
 	}
 	if got := getGauge2Value(t, "backend", backendName, h.metrics.Endpoints); got != 1 {
 		t.Errorf("endpoints(backend,%s) = %v, want 1", backendName, got)
-	}
-	if delta := getCounterValue(t, "success", h.metrics.VCLReloadsTotal) - reloadSuccessBefore; delta < 1 {
-		t.Errorf("vcl_reloads_total(success) delta = %v, want >= 1", delta)
 	}
 
 	code := wait()
@@ -1169,6 +1165,7 @@ func TestRunLoop_TemplateChangeTriggersReparse(t *testing.T) {
 
 	h.templateCh <- struct{}{}
 	waitFor(t, func() bool { return h.mgr.getReloadCount() >= 1 }, "mgr.Reload called")
+	waitForReloadsTotal(t, h, "success", reloadSuccessBefore, 1)
 
 	reloadCount, renderCount, _ := h.rend.counts()
 	if reloadCount < 1 {
@@ -1181,9 +1178,6 @@ func TestRunLoop_TemplateChangeTriggersReparse(t *testing.T) {
 	// Verify metrics.
 	if delta := getSingleCounterValue(t, h.metrics.VCLTemplateChangesTotal) - tcBefore; delta < 1 {
 		t.Errorf("vcl_template_changes_total delta = %v, want >= 1", delta)
-	}
-	if delta := getCounterValue(t, "success", h.metrics.VCLReloadsTotal) - reloadSuccessBefore; delta < 1 {
-		t.Errorf("vcl_reloads_total(success) delta = %v, want >= 1", delta)
 	}
 
 	code := wait()
@@ -1325,6 +1319,7 @@ func TestRunLoop_VarnishReloadErrorTriggersRollback(t *testing.T) {
 	// mgr.Reload fails → Rollback → retry render → retry mgr.Reload
 	h.templateCh <- struct{}{}
 	waitFor(t, func() bool { return h.mgr.getReloadCount() >= 2 }, "retry mgr.Reload after rollback")
+	waitForReloadsTotal(t, h, "success", reloadSuccessBefore, 1)
 
 	_, _, rollbackCount := h.rend.counts()
 	if rollbackCount < 1 {
@@ -1337,9 +1332,6 @@ func TestRunLoop_VarnishReloadErrorTriggersRollback(t *testing.T) {
 	}
 	if delta := getSingleCounterValue(t, h.metrics.VCLRollbacksTotal) - rollbackBefore; delta < 1 {
 		t.Errorf("vcl_rollbacks_total delta = %v, want >= 1", delta)
-	}
-	if delta := getCounterValue(t, "success", h.metrics.VCLReloadsTotal) - reloadSuccessBefore; delta < 1 {
-		t.Errorf("vcl_reloads_total(success) delta = %v, want >= 1 (retry succeeded)", delta)
 	}
 
 	code := wait()
@@ -1407,9 +1399,7 @@ func TestRunLoop_RollbackReloadError(t *testing.T) {
 	waitFor(t, func() bool { return h.mgr.getReloadCount() >= 2 }, "mgr.Reload called twice")
 
 	// Verify metrics: two reload errors (initial + retry) and one rollback.
-	if delta := getCounterValue(t, "error", h.metrics.VCLReloadsTotal) - reloadErrBefore; delta < 2 {
-		t.Errorf("vcl_reloads_total(error) delta = %v, want >= 2", delta)
-	}
+	waitForReloadsTotal(t, h, "error", reloadErrBefore, 2)
 	if delta := getSingleCounterValue(t, h.metrics.VCLRollbacksTotal) - rollbackBefore; delta < 1 {
 		t.Errorf("vcl_rollbacks_total delta = %v, want >= 1", delta)
 	}
@@ -1534,6 +1524,9 @@ func TestRunLoop_VarnishReloadErrorNoRollbackWithoutTemplateChange(t *testing.T)
 	// Frontend update → Render ok → mgr.Reload fails → no Rollback.
 	h.frontendCh <- []watcher.Frontend{{Host: "10.0.0.1", Port: 80, Name: "pod-1"}}
 	waitFor(t, func() bool { return h.mgr.getReloadCount() >= 1 }, "mgr.Reload called")
+	// Wait for the error path to finish so the no-rollback check below
+	// observes its outcome rather than racing it.
+	waitForReloadsTotal(t, h, "error", reloadErrBefore, 1)
 
 	if h.mgr.getReloadCount() < 1 {
 		t.Fatal("expected mgr.Reload to be called")
@@ -1541,11 +1534,6 @@ func TestRunLoop_VarnishReloadErrorNoRollbackWithoutTemplateChange(t *testing.T)
 	_, _, rollbackCount := h.rend.counts()
 	if rollbackCount != 0 {
 		t.Fatal("expected no Rollback on reload error without template change")
-	}
-
-	// Verify metric.
-	if delta := getCounterValue(t, "error", h.metrics.VCLReloadsTotal) - reloadErrBefore; delta < 1 {
-		t.Errorf("vcl_reloads_total(error) delta = %v, want >= 1", delta)
 	}
 
 	code := wait()
@@ -4102,6 +4090,18 @@ func waitFor(t *testing.T, cond func() bool, msg string) {
 		case <-time.After(1 * time.Millisecond):
 		}
 	}
+}
+
+// waitForReloadsTotal waits until vcl_reloads_total{result} has grown by at
+// least want since before. Waiting on mgr.getReloadCount() alone is not
+// enough: the mock counts a reload when Reload is entered, but runLoop runs
+// Reload off-loop and only bumps the counter after it returns, so asserting
+// the counter right after that wait is racy.
+func waitForReloadsTotal(t *testing.T, h *testHarness, result string, before, want float64) {
+	t.Helper()
+	waitFor(t, func() bool {
+		return getCounterValue(t, result, h.metrics.VCLReloadsTotal)-before >= want
+	}, fmt.Sprintf("vcl_reloads_total(%s) delta >= %v", result, want))
 }
 
 // requireEvent asserts that at least one event contains both reason and message substring.
