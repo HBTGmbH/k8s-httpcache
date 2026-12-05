@@ -17,7 +17,7 @@ echo "=== script selftest: tls-test.sh skip paths exit 0 ==="
 if command -v kubectl >/dev/null; then
   out="$(KUBECONFIG=/nonexistent-kubeconfig bash .github/test/tls-test.sh 2>&1)" ||
     fail "tls-test.sh skip path exited non-zero (cleanup trap regression): ${out}"
-  echo "${out}" | grep -q '^SKIP' || fail "tls-test.sh did not take the skip path: ${out}"
+  grep -q '^SKIP' <<<"${out}" || fail "tls-test.sh did not take the skip path: ${out}"
 else
   echo "kubectl not installed; skipping tls-test.sh selftest"
 fi
