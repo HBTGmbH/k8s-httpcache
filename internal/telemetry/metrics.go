@@ -176,7 +176,7 @@ func NewMetrics(reg prometheus.Registerer, debounceBuckets []float64) *Metrics {
 		VCLRenderDurationSeconds: prometheus.NewHistogram(prometheus.HistogramOpts{
 			Namespace: namespace,
 			Name:      "vcl_render_duration_seconds",
-			Help:      "Time to render the VCL template to a temporary file.",
+			Help:      "Time to render the VCL template.",
 			Buckets:   prometheus.DefBuckets,
 		}),
 

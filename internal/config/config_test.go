@@ -4597,6 +4597,7 @@ func TestParseTLSCertValid(t *testing.T) {
 		"--service-name=my-svc",
 		"--namespace=default",
 		"--vcl-template=" + vcl,
+		"--listen-addr=http=:8080,HTTP",
 		"--listen-addr=https=:8443,https",
 		"--tls-cert=frontend:my-tls",
 	})
@@ -4620,6 +4621,7 @@ func TestParseTLSCertCrossNamespace(t *testing.T) {
 		"--service-name=my-svc",
 		"--namespace=default",
 		"--vcl-template=" + vcl,
+		"--listen-addr=http=:8080,HTTP",
 		"--listen-addr=https=:8443,https",
 		"--tls-cert=frontend:certs/my-tls",
 	})
@@ -4659,6 +4661,7 @@ func TestParseTLSCertDuplicateName(t *testing.T) {
 		"--service-name=my-svc",
 		"--namespace=default",
 		"--vcl-template=" + vcl,
+		"--listen-addr=http=:8080,HTTP",
 		"--listen-addr=https=:8443,https",
 		"--tls-cert=frontend:my-tls",
 		"--tls-cert=frontend:other-tls",
@@ -4679,6 +4682,7 @@ func TestParseTLSCertMissingColon(t *testing.T) {
 		"--service-name=my-svc",
 		"--namespace=default",
 		"--vcl-template=" + vcl,
+		"--listen-addr=http=:8080,HTTP",
 		"--listen-addr=https=:8443,https",
 		"--tls-cert=noseparator",
 	})
@@ -4990,6 +4994,87 @@ func TestParseBroadcastTargetDefaultProxyListenerRejected(t *testing.T) {
 	}
 }
 
+// TestParseBroadcastTargetHTTPSListenerRejected verifies an https (TLS)
+// listener cannot be the broadcast fan-out target, either named explicitly or
+// as the default first listen address. The fan-out sends plaintext HTTP
+// (http://host:port), which a TLS listener rejects during the handshake, so
+// every pod request failed at the transport level while the broadcast endpoint
+// still answered 200 OK.
+func TestParseBroadcastTargetHTTPSListenerRejected(t *testing.T) {
+	t.Parallel()
+	t.Run("named target", func(t *testing.T) {
+		t.Parallel()
+		vcl := makeTempVCL(t)
+		_, err := Parse("", []string{
+			"test",
+			"--service-name=my-svc",
+			"--namespace=default",
+			"--vcl-template=" + vcl,
+			"--listen-addr=http=:8080,HTTP",
+			"--listen-addr=tls=:8443,https",
+			"--broadcast-target-listen-addr=tls",
+		})
+		if err == nil {
+			t.Fatal("expected error when the broadcast target is an https listener")
+		}
+		if !strings.Contains(err.Error(), "https") {
+			t.Errorf("error = %q, want the https broadcast-target rejection", err)
+		}
+	})
+	t.Run("default first listener", func(t *testing.T) {
+		t.Parallel()
+		vcl := makeTempVCL(t)
+		_, err := Parse("", []string{
+			"test",
+			"--service-name=my-svc",
+			"--namespace=default",
+			"--vcl-template=" + vcl,
+			"--listen-addr=tls=:8443,HTTPS",
+			"--listen-addr=http=:8080,HTTP",
+		})
+		if err == nil {
+			t.Fatal("expected error when the default broadcast target is an https listener")
+		}
+		if !strings.Contains(err.Error(), "https") {
+			t.Errorf("error = %q, want the https broadcast-target rejection", err)
+		}
+	})
+	t.Run("https first with explicit http target", func(t *testing.T) {
+		t.Parallel()
+		vcl := makeTempVCL(t)
+		cfg, err := Parse("", []string{
+			"test",
+			"--service-name=my-svc",
+			"--namespace=default",
+			"--vcl-template=" + vcl,
+			"--listen-addr=tls=:8443,https",
+			"--listen-addr=http=:8080,HTTP",
+			"--broadcast-target-listen-addr=http",
+		})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if cfg.BroadcastTargetPort != 8080 {
+			t.Errorf("BroadcastTargetPort = %d, want 8080 (the HTTP listener)", cfg.BroadcastTargetPort)
+		}
+	})
+	t.Run("https only with broadcast disabled", func(t *testing.T) {
+		t.Parallel()
+		vcl := makeTempVCL(t)
+		_, err := Parse("", []string{
+			"test",
+			"--service-name=my-svc",
+			"--namespace=default",
+			"--vcl-template=" + vcl,
+			"--listen-addr=tls=:8443,https",
+			"--broadcast-addr=none",
+		})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	})
+}
+
 // TestParseProxyListenerAllowedWhenNotBroadcastTarget verifies the PROXY
 // rejection is scoped to the fan-out target: a PROXY listener alongside an HTTP
 // one, and a PROXY-only listener with the broadcast server disabled, are both
@@ -5127,6 +5212,7 @@ func TestParseDottedResourceNamesAccepted(t *testing.T) {
 		"--service-name=frontend",
 		"--namespace=default",
 		"--vcl-template=" + vcl,
+		"--listen-addr=http=:8080,HTTP",
 		"--listen-addr=https=:8443,https",
 		"--values=tuning:my.config.map",
 		"--secrets=auth:prod/tokens.v2",

@@ -82,6 +82,7 @@ var (
 	errListenAddrNotFound  = errors.New("does not match any --listen-addr name")
 	errListenAddrUDS       = errors.New("is a unix domain socket listener; the broadcast fan-out targets pods over TCP and needs a port")
 	errListenAddrPROXY     = errors.New("is a PROXY-protocol listener; the broadcast fan-out speaks plain HTTP to sibling pods and varnishd drops sessions without a PROXY preamble - point --broadcast-target-listen-addr at an HTTP listener, or disable the broadcast server with --broadcast-addr=none")
+	errListenAddrHTTPS     = errors.New("is an https (TLS) listener; the broadcast fan-out speaks plaintext HTTP to sibling pods and the TLS handshake would fail - point --broadcast-target-listen-addr at an HTTP listener, or disable the broadcast server with --broadcast-addr=none")
 	errNoHTTPSListener     = errors.New("requires a --listen-addr with the 'https' protocol (e.g. --listen-addr=https=:8443,https)")
 )
 
@@ -604,13 +605,17 @@ func validationError(cmd *cli.Command, format string, args ...any) error {
 // targetName. When targetName is empty, the first listen address is used
 // (validated in Parse to be a TCP listener). The target must be a listener the
 // fan-out can reach with a plain HTTP request: a UDS listener has no port to
-// dial, and a PROXY-protocol listener drops any session that does not start
-// with a PROXY preamble, which would fail every PURGE/BAN at the transport
-// level while the broadcast endpoint still answered 200 OK.
+// dial, a PROXY-protocol listener drops any session that does not start
+// with a PROXY preamble, and an https listener expects a TLS handshake. Each
+// would fail every PURGE/BAN at the transport level while the broadcast
+// endpoint still answered 200 OK.
 func resolveBroadcastTargetPort(addrs []ListenAddrSpec, targetName string) (int32, error) {
 	if targetName == "" {
 		if addrs[0].hasProto("PROXY") {
 			return 0, fmt.Errorf("the first --listen-addr %q %w", addrs[0].Raw, errListenAddrPROXY)
+		}
+		if addrs[0].hasProto("https") {
+			return 0, fmt.Errorf("the first --listen-addr %q %w", addrs[0].Raw, errListenAddrHTTPS)
 		}
 
 		return addrs[0].Port, nil
@@ -622,6 +627,9 @@ func resolveBroadcastTargetPort(addrs []ListenAddrSpec, targetName string) (int3
 			}
 			if la.hasProto("PROXY") {
 				return 0, fmt.Errorf("--broadcast-target-listen-addr %q: %w", targetName, errListenAddrPROXY)
+			}
+			if la.hasProto("https") {
+				return 0, fmt.Errorf("--broadcast-target-listen-addr %q: %w", targetName, errListenAddrHTTPS)
 			}
 
 			return la.Port, nil
@@ -832,7 +840,7 @@ func parse(version string, args []string, w io.Writer) (*Config, error) {
 			&cli.StringFlag{
 				Name:        "broadcast-target-listen-addr",
 				Category:    catBroadcast,
-				Usage:       "Name of the --listen-addr to target for fan-out (default: first --listen-addr; only effective when broadcast is enabled)",
+				Usage:       "Name of the --listen-addr to target for fan-out; must be a plain HTTP TCP listener (not PROXY, https or a unix socket) (default: first --listen-addr; only effective when broadcast is enabled)",
 				Destination: &c.BroadcastTargetListenAddr,
 			},
 			&cli.DurationFlag{
@@ -1800,9 +1808,6 @@ func parse(version string, args []string, w io.Writer) (*Config, error) {
 			}
 			c.ValuesDirs = []ValuesDirSpec(valuesDirs)
 
-			// Resolve cache binary paths.
-			// Priority per binary: explicit vinyl flag > explicit varnish flag > auto-detect.
-			// Auto-detect: if vinyld is found on PATH, use vinyl defaults; otherwise keep varnish defaults.
 			// --values-dir-watch defaults to --file-watch when not explicitly set,
 			// so --file-watch=false still disables values-dir polling (as before)
 			// while the two can be controlled independently when desired.
@@ -1810,6 +1815,8 @@ func parse(version string, args []string, w io.Writer) (*Config, error) {
 				c.ValuesDirWatch = c.FileWatch
 			}
 
+			// Resolve cache binary paths: any vinyl flag > explicit varnish
+			// flags > auto-detect (see resolveBinaryPaths).
 			varnishExplicit := cmd.IsSet("varnishd-path") || cmd.IsSet("varnishadm-path") || cmd.IsSet("varnishstat-path") || cmd.IsSet("varnishncsa-path")
 			resolveBinaryPaths(c, rawVinyldPath, rawVinyladmPath, rawVinylstatPath, rawVinylncsaPath, varnishExplicit, exec.LookPath)
 
@@ -1840,7 +1847,9 @@ func parse(version string, args []string, w io.Writer) (*Config, error) {
 // lookPathFn probes whether a binary name exists on PATH.
 //
 // Priority:
-//  1. Explicit vinyl flag (--vinyld-path, etc.) - always wins.
+//  1. Any explicit vinyl flag (--vinyld-path, etc.) - switches every binary to
+//     Vinyl: set vinyl flags are used as given, unset ones default to the vinyl
+//     binary names, and all --varnish*-path flags are ignored.
 //  2. Explicit varnish flag (--varnishd-path, etc.) - honoured; skips auto-detect.
 //  3. Auto-detect: if lookPathFn("vinyld") succeeds, use vinyl defaults; otherwise
 //     keep the varnish defaults.
