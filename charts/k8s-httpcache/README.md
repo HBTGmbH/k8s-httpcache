@@ -240,6 +240,7 @@ template delimiters), not to Helm:
 | runtimeClassName | string | `""` | Runtime class name (e.g. gVisor, Kata Containers) |
 | sandbox.landlock | string | `""` | Landlock: file access only to the paths the controller needs, execution only of varnishadm/varnishstat/varnishncsa (the binaries themselves: a wrapper script cannot run other programs), TCP bind only to its own ports (`--landlock`; empty = app default true) |
 | sandbox.seccomp | string | `""` | seccomp filter: listen, Multipath TCP, io_uring and foreign-ABI syscalls fail (`--seccomp`; empty = app default true) |
+| sandbox.varnishdLandlock | string | `""` | Start varnishd under Landlock: it can't read the service account token or execute anything but varnishd, the shell, rm and the C toolchain (`--varnishd-landlock`; empty = app default true) |
 | schedulerName | string | `""` | Scheduler name for the pods |
 | secrets | list | `[]` | Secrets to watch for template values (repeatable). Each entry: { name, secret } Generates --secrets=name:secret |
 | securityContext | object | `{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"privileged":false,"readOnlyRootFilesystem":true,"runAsGroup":1000,"runAsNonRoot":true,"runAsUser":1000}` | Container-level security context |

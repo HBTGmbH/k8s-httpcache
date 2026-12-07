@@ -11,10 +11,15 @@
 # so it runs the same on busybox ash, dash and bash, and never needs to
 # execute anything else.
 #
+# varnishd runs under its own Landlock domain (--varnishd-landlock): the VCL
+# route /sandbox/sa-namespace makes varnishd std.fileread() a file in the
+# service account directory, which must come back empty ("(null)" on
+# Varnish 6.0).
+#
 # Run twice: with the sandbox on (the default) the denied probes must fail;
-# with --landlock=false every probe must succeed, which proves the denials
-# come from Landlock and not from file permissions.
-# Requires: kubectl, jq
+# with --landlock=false --varnishd-landlock=false every probe must succeed,
+# which proves the denials come from Landlock and not from file permissions.
+# Requires: kubectl, jq, curl
 set -eu
 
 PROBE_DIR=/etc/k8s-httpcache-probe
@@ -107,6 +112,29 @@ probes() {
   fail "the probe never reported (pod $pod)"
 }
 
+# varnishd_reads_sa prints what varnishd's std.fileread() of the service
+# account namespace file returned to a request ("" when denied: varnishd
+# still answers 200). Fails unless the request got a 200, so a broken
+# port-forward can't pass for a denial.
+varnishd_reads_sa() {
+  pod=$(current_pod)
+  kubectl port-forward "$pod" 18089:8080 >/dev/null 2>&1 &
+  pf=$!
+  code=""
+  bodyfile=$(mktemp)
+  for _ in $(seq 1 30); do
+    code=$(curl -s -o "$bodyfile" -w '%{http_code}' http://localhost:18089/sandbox/sa-namespace 2>/dev/null || true)
+    [ "$code" = 200 ] && break
+    sleep 1
+  done
+  kill "$pf" 2>/dev/null || true
+  wait "$pf" 2>/dev/null || true
+  body=$(cat "$bodyfile")
+  rm -f "$bodyfile"
+  [ "$code" = 200 ] || fail "GET /sandbox/sa-namespace: HTTP '${code}', want 200"
+  printf '%s' "$body"
+}
+
 expect() { # $1 probes output, $2 name, $3 allowed|denied
   got=$(awk -v n="$2" '$1 == n {print $2}' <<<"$1")
   [ "$got" = "$3" ] || fail "probe $2: got '${got:-missing}', want $3"
@@ -131,15 +159,28 @@ out=$(probes)
 for p in read_template read_sa_token write_tmp; do expect "$out" "$p" allowed; done
 if grep -q 'sandbox=landlock' <<<"$applied"; then
   for p in read_etc_passwd read_static_files write_workdir exec_other; do expect "$out" "$p" denied; done
+  kubectl logs "$pod" | grep -q 'msg="sandbox: varnishd confined by Landlock"' ||
+    fail "no 'varnishd confined by Landlock' log line"
+  sa=$(varnishd_reads_sa)
+  # A failed std.fileread() is "" (Varnish 7+), or NULL, which Varnish 6.0
+  # renders as "(null)" in resp.body.
+  case "$sa" in
+    "" | "(null)") ;;
+    *) fail "varnishd read the service account directory: got '$sa', want nothing" ;;
+  esac
+  echo "ok: varnishd confined; its std.fileread() of the service account directory is denied"
 else
   echo "SKIP: Landlock is not available on this kernel; denial probes not asserted"
 fi
 
-echo "=== Control: --landlock=false ==="
-deploy --landlock=false
+echo "=== Control: --landlock=false --varnishd-landlock=false ==="
+deploy --landlock=false --varnishd-landlock=false
 out=$(probes)
 for p in read_template read_sa_token write_tmp read_etc_passwd read_static_files write_workdir exec_other; do
   expect "$out" "$p" allowed
 done
+sa=$(varnishd_reads_sa)
+[ "$sa" = "default" ] || fail "unconfined varnishd: std.fileread() of the service account namespace got '$sa', want 'default'"
+echo "ok: unconfined varnishd reads the service account directory"
 
 echo "Sandbox test passed."

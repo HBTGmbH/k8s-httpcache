@@ -354,6 +354,11 @@ type Manager struct {
 	NCSAStableUptime time.Duration // run time after which the crash counter resets; default 1m, exported for testing (0 = never reset)
 	NCSAStopTimeout  time.Duration // wait after SIGTERM before SIGKILL on stop; default 5s, exported for testing
 	ncsaCrashed      chan struct{} // closed when crash limit is reached
+
+	// DaemonLauncher, if set, rewrites the varnishd command line before Start
+	// runs it (main uses it to start varnishd through the sandbox launcher).
+	// The process it starts must become varnishd (exec), keeping its PID.
+	DaemonLauncher func(path string, args []string) (string, []string)
 }
 
 // extractWorkDir scans args for a -n flag and returns its value.
@@ -514,7 +519,11 @@ func (m *Manager) Start(initialVCL string) error {
 
 	m.log.Debug("exec", "cmd", m.varnishdPath, "args", args)
 
-	p, err := m.run.start(m.varnishdPath, args)
+	name := m.varnishdPath
+	if m.DaemonLauncher != nil {
+		name, args = m.DaemonLauncher(name, args)
+	}
+	p, err := m.run.start(name, args)
 	if err != nil {
 		return fmt.Errorf("starting %s: %w", m.varnishdPath, err)
 	}

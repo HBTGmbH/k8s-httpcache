@@ -38,6 +38,7 @@ import (
 	"github.com/HBTGmbH/k8s-httpcache/internal/config"
 	"github.com/HBTGmbH/k8s-httpcache/internal/redact"
 	"github.com/HBTGmbH/k8s-httpcache/internal/renderer"
+	"github.com/HBTGmbH/k8s-httpcache/internal/sandbox"
 	"github.com/HBTGmbH/k8s-httpcache/internal/telemetry"
 	"github.com/HBTGmbH/k8s-httpcache/internal/varnish"
 	"github.com/HBTGmbH/k8s-httpcache/internal/watcher"
@@ -8293,6 +8294,16 @@ func TestRunLoopTemplateRollbackSurvivesTempFileFailure(t *testing.T) {
 	<-done
 }
 
+// TestMain makes the test binary the varnishd launcher when run() starts
+// varnishd through it (setupVarnishdSandbox, on Linux: [os.Executable] is
+// the test binary here), as main() does for the real binary.
+func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && os.Args[1] == sandbox.LauncherArg {
+		os.Exit(sandbox.RunLauncher(os.Args[2:]))
+	}
+	m.Run()
+}
+
 // TestHelperRunMain is not a real test: it is the subprocess entry point for
 // TestSignalDuringStartupWindowDoesNotOrphanVarnishd. It executes run() with
 // the args passed via environment and exits with run's exit code.
@@ -8314,18 +8325,36 @@ func TestHelperRunMain(t *testing.T) {
 // controller is not the container's PID-namespace leader. With signal
 // registration moved before mgr.Start, the buffered signal lets startup run
 // its normal admin-timeout failure path, which SIGKILLs and reaps varnishd.
+//
+// On Linux varnishd starts through the sandbox launcher (--varnishd-landlock),
+// which must execute varnishd in place: the pid the fake varnishd records is
+// the one the controller kills, or varnishd would be orphaned here.
 func TestSignalDuringStartupWindowDoesNotOrphanVarnishd(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	pidFile := filepath.Join(dir, "varnishd.pid")
+	// The fake varnishd's files live in their own directory: under the
+	// varnishd sandbox the kubeconfig's directory (dir) only allows listing.
+	runDir := filepath.Join(dir, "run")
+	mkdirErr := os.Mkdir(runDir, 0o700)
+	if mkdirErr != nil {
+		t.Fatal(mkdirErr)
+	}
+	pidFile := filepath.Join(runDir, "varnishd.pid")
+	block := filepath.Join(runDir, "block")
+	mkfifoErr := syscall.Mkfifo(block, 0o600)
+	if mkfifoErr != nil {
+		t.Fatal(mkfifoErr)
+	}
 
-	// Fake varnishd: answers -V, then records its pid and sleeps.
+	// Fake varnishd: answers -V, then records its pid and blocks opening a
+	// FIFO nobody writes to (shell builtins only: the varnishd sandbox
+	// doesn't allow executing sleep).
 	varnishd := filepath.Join(dir, "varnishd")
 	writeExec(t, varnishd, `#!/bin/sh
 if [ "$1" = "-V" ]; then echo "varnishd (varnish-7.5.0 revision test)"; exit 0; fi
 echo $$ > "`+pidFile+`"
-exec sleep 300
+read -r _ < "`+block+`"
 `)
 	// Fake varnishadm: never ready, so startup sits in waitForAdmin.
 	varnishadm := filepath.Join(dir, "varnishadm")
@@ -8410,7 +8439,19 @@ current-context: t
 		t.Fatal(sigErr)
 	}
 
-	err := cmd.Wait()
+	waitErr := make(chan error, 1)
+	go func() { waitErr <- cmd.Wait() }()
+	var err error
+	select {
+	case err = <-waitErr:
+	case <-time.After(30 * time.Second):
+		// A varnishd that outlived its process handle (orphaned, blocked on
+		// the FIFO) holds the controller's output pipes, so the controller
+		// never finishes: kill it to free the controller, and fail.
+		_ = syscall.Kill(pid, syscall.SIGKILL)
+		err = <-waitErr
+		t.Errorf("controller still running 30s after SIGTERM (fake varnishd pid %d orphaned?); output:\n%s", pid, out.String())
+	}
 	ws, ok := cmd.ProcessState.Sys().(syscall.WaitStatus)
 	if !ok {
 		t.Fatalf("no wait status; err=%v", err)

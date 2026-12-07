@@ -669,6 +669,11 @@ func setupMetricsServer(cfg *config.Config, status *statusStore, serverErrCh cha
 // exits: [os.Exit] does not run deferred functions, so the cleanup must live in
 // a function that returns its exit code rather than calling [os.Exit] directly.
 func main() {
+	// The controller starts varnishd through its own binary, which confines
+	// itself and then executes varnishd (see sandbox.RunLauncher).
+	if len(os.Args) > 1 && os.Args[1] == sandbox.LauncherArg {
+		os.Exit(sandbox.RunLauncher(os.Args[2:]))
+	}
 	os.Exit(run())
 }
 
@@ -825,6 +830,12 @@ func run() int {
 	mgr.ReloadRetries = cfg.VCLReloadRetries
 	mgr.ReloadRetryInterval = cfg.VCLReloadRetryInterval
 	mgr.VCLKept = cfg.VCLKept
+	err = setupVarnishdSandbox(cfg, mgr)
+	if err != nil {
+		slog.Error("varnishd sandbox", "error", err)
+
+		return 1
+	}
 
 	err = mgr.DetectVersion()
 	if err != nil {
@@ -2701,6 +2712,27 @@ func applySandbox(cfg *config.Config, varnishdPID int, listeners []net.Addr) err
 		return fmt.Errorf("applying: %w", err)
 	}
 	slog.Info("process sandbox applied", "sandbox", res.String())
+
+	return nil
+}
+
+// setupVarnishdSandbox makes mgr start varnishd through the sandbox launcher
+// (sandbox.RunLauncher: this binary, confined, then executing varnishd) on
+// Linux with --varnishd-landlock.
+func setupVarnishdSandbox(cfg *config.Config, mgr *varnish.Manager) error {
+	if !cfg.VarnishdLandlock || runtime.GOOS != "linux" {
+		return nil
+	}
+	self, err := os.Executable()
+	if err != nil {
+		return fmt.Errorf("finding this binary: %w", err)
+	}
+	lc, warnings := sandbox.VarnishdLauncherConfig(cfg.VarnishdPath, cfg.ExtraVarnishd, cfg.LogFormat == "json")
+	for _, w := range warnings {
+		slog.Warn("varnishd sandbox", "warning", w)
+	}
+	mgr.DaemonLauncher = sandbox.Launcher(self, lc)
+	slog.Info("varnishd will start confined", "deny", lc.Deny, "exec", lc.Exec)
 
 	return nil
 }

@@ -312,6 +312,10 @@ sandbox:
   # -- seccomp filter: listen, Multipath TCP, io_uring and foreign-ABI syscalls
   # fail (`--seccomp`; empty = app default true)
   seccomp: ""
+  # -- Start varnishd under Landlock: it can't read the service account token
+  # or execute anything but varnishd, the shell, rm and the C toolchain
+  # (`--varnishd-landlock`; empty = app default true)
+  varnishdLandlock: ""
 
 # ===========================================================================
 # VCL settings

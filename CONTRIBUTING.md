@@ -239,6 +239,10 @@ The CI runs E2E tests against a kind cluster. To run them locally:
   after startup, add it to `sandbox.FromConfig` and to the README's
   [Process sandbox](README.md#process-sandbox) section, and run the E2E suite
   (the sandbox is on there).
+- varnishd runs under its own Landlock policy (`sandbox.VarnishdLauncherConfig`):
+  everything but the controller's credentials, and execution only of an
+  allowlist. When a Varnish version runs a new program (`strace -f -e
+  trace=execve` on a VCL load shows them), add it there.
 
 ## Releasing
 

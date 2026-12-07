@@ -233,6 +233,49 @@ func TestStartArgs(t *testing.T) {
 	}
 }
 
+func TestStartDaemonLauncher(t *testing.T) {
+	t.Parallel()
+	var gotName string
+	var gotArgs []string
+	mp := &mockProc{pid: 42, waitCh: make(chan struct{})}
+	defer close(mp.waitCh)
+	r := &mockRunner{
+		startFn: func(name string, args []string) (proc, error) {
+			gotName, gotArgs = name, args
+
+			return mp, nil
+		},
+		runFn: func(_ string, args []string) (string, error) {
+			if slices.Contains(args, "-V") {
+				return varnishdVersionOutput, nil
+			}
+
+			return "", nil
+		},
+	}
+	m := newTestManager(r)
+	var launcherGot []string
+	m.DaemonLauncher = func(path string, args []string) (string, []string) {
+		launcherGot = append([]string{path}, args...)
+
+		return "/self", append([]string{"launch", path}, args...)
+	}
+	err := m.Start("/etc/varnish/default.vcl")
+	if err != nil {
+		t.Fatalf("Start() error: %v", err)
+	}
+	// The launcher sees varnishd's own command line and its rewrite runs.
+	if want := []string{"/usr/sbin/varnishd", "-F", "-a", ":8080", "-f", "/etc/varnish/default.vcl"}; !slices.Equal(launcherGot, want) {
+		t.Errorf("launcher got %q, want %q", launcherGot, want)
+	}
+	if gotName != "/self" || !slices.Equal(gotArgs[:2], []string{"launch", "/usr/sbin/varnishd"}) {
+		t.Errorf("started %q %q, want the launcher's command", gotName, gotArgs)
+	}
+	if m.Pid() != 42 {
+		t.Errorf("Pid() = %d, want the launched process's 42", m.Pid())
+	}
+}
+
 func TestStartVinylBinaryPaths(t *testing.T) {
 	t.Parallel()
 

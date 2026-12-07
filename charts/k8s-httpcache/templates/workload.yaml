@@ -382,6 +382,9 @@ spec:
             {{- if include "k8s-httpcache.isSet" .Values.sandbox.seccomp }}
             - --seccomp={{ .Values.sandbox.seccomp }}
             {{- end }}
+            {{- if include "k8s-httpcache.isSet" .Values.sandbox.varnishdLandlock }}
+            - --varnishd-landlock={{ .Values.sandbox.varnishdLandlock }}
+            {{- end }}
             {{- /* --- VCL settings --- */}}
             {{- if include "k8s-httpcache.isSet" .Values.vcl.shutdownTimeout }}
             - --shutdown-timeout={{ .Values.vcl.shutdownTimeout }}
