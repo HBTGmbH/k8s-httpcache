@@ -357,13 +357,13 @@ echo "=== chart contract: sandbox switches reach the controller ==="
 # Turning a sandbox layer off (false) is the documented escape hatch, so it
 # must render; unset or null must leave the app default (on) in place.
 sandbox_args() {
-  helm template "$CHART" "${IMG[@]}" "$@" --show-only templates/workload.yaml | grep -oE -- '--(landlock|seccomp)=[^ ]*' || true
+  helm template "$CHART" "${IMG[@]}" "$@" --show-only templates/workload.yaml | grep -oE -- '--(landlock|seccomp|varnishd-landlock)=[^ ]*' || true
 }
 [ -z "$(sandbox_args)" ] || fail "sandbox flags rendered without sandbox values: $(sandbox_args)"
-[ -z "$(sandbox_args --set sandbox.landlock=null --set sandbox.seccomp=null)" ] ||
-  fail "null sandbox values rendered flags: $(sandbox_args --set sandbox.landlock=null --set sandbox.seccomp=null)"
-off="$(sandbox_args --set sandbox.landlock=false --set sandbox.seccomp=false)"
-for expect in --landlock=false --seccomp=false; do
+nulls=(--set sandbox.landlock=null --set sandbox.seccomp=null --set sandbox.varnishdLandlock=null)
+[ -z "$(sandbox_args "${nulls[@]}")" ] || fail "null sandbox values rendered flags: $(sandbox_args "${nulls[@]}")"
+off="$(sandbox_args --set sandbox.landlock=false --set sandbox.seccomp=false --set sandbox.varnishdLandlock=false)"
+for expect in --landlock=false --seccomp=false --varnishd-landlock=false; do
   echo "$off" | grep -qxF -- "$expect" || fail "sandbox off not rendered: ${expect} missing (got: ${off})"
 done
 

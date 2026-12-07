@@ -54,6 +54,14 @@ type probeResult struct {
 }
 
 func TestMain(m *testing.M) {
+	// The launcher tests run the test binary as the launcher, which then
+	// executes it again with launchProbeEnv set.
+	if len(os.Args) > 1 && os.Args[1] == LauncherArg {
+		os.Exit(RunLauncher(os.Args[2:]))
+	}
+	if spec := os.Getenv(launchProbeEnv); spec != "" {
+		os.Exit(launchProbes(spec))
+	}
 	if path := os.Getenv(helperEnv); path != "" {
 		os.Exit(helper(path))
 	}

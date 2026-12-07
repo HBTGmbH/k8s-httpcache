@@ -490,8 +490,9 @@ type Config struct {
 	// Landlock and Seccomp switch the process sandbox layers the
 	// controller applies to itself once varnishd is running (see
 	// internal/sandbox).
-	Landlock bool
-	Seccomp  bool
+	Landlock         bool
+	Seccomp          bool
+	VarnishdLandlock bool
 }
 
 // isValidDNSLabel checks whether s is a valid RFC 1123 DNS label:
@@ -1213,6 +1214,13 @@ func parse(version string, args []string, w io.Writer) (*Config, error) {
 				Usage:       "Install a seccomp filter on the controller once varnishd runs: listen, Multipath TCP sockets, io_uring and foreign-ABI syscalls fail with EPERM. Disable with --seccomp=false.",
 				Value:       true,
 				Destination: &c.Seccomp,
+			},
+			&cli.BoolFlag{
+				Name:        "varnishd-landlock",
+				Category:    catSandbox,
+				Usage:       "Start varnishd under Landlock: it (and the C compiler it runs) can't read the controller's Kubernetes credentials (the service account token, a kubeconfig) or execute anything but varnishd, the shell, rm and the C toolchain. Everything else stays accessible to VCL. Best effort by kernel. Disable with --varnishd-landlock=false.",
+				Value:       true,
+				Destination: &c.VarnishdLandlock,
 			},
 		},
 		Action: func(_ context.Context, cmd *cli.Command) error {

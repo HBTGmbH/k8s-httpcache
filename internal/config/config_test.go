@@ -2709,11 +2709,13 @@ func TestParseSandboxFlags(t *testing.T) {
 		extra    []string
 		landlock bool
 		seccomp  bool
+		varnishd bool
 	}{
-		{"defaults: both on", nil, true, true},
-		{"landlock off", []string{"--landlock=false"}, false, true},
-		{"seccomp off", []string{"--seccomp=false"}, true, false},
-		{"both off", []string{"--landlock=false", "--seccomp=false"}, false, false},
+		{"defaults: all on", nil, true, true, true},
+		{"landlock off", []string{"--landlock=false"}, false, true, true},
+		{"seccomp off", []string{"--seccomp=false"}, true, false, true},
+		{"both off", []string{"--landlock=false", "--seccomp=false"}, false, false, true},
+		{"varnishd landlock off", []string{"--varnishd-landlock=false"}, true, true, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -2727,6 +2729,9 @@ func TestParseSandboxFlags(t *testing.T) {
 			}
 			if cfg.Seccomp != tc.seccomp {
 				t.Errorf("Seccomp = %v, want %v", cfg.Seccomp, tc.seccomp)
+			}
+			if cfg.VarnishdLandlock != tc.varnishd {
+				t.Errorf("VarnishdLandlock = %v, want %v", cfg.VarnishdLandlock, tc.varnishd)
 			}
 		})
 	}
