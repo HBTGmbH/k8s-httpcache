@@ -5764,3 +5764,148 @@ func TestNewRequiresRedactor(t *testing.T) {
 	_ = New("/usr/sbin/varnishd", "/usr/bin/varnishadm", []string{":8080"}, nil, "",
 		telemetry.NewMetrics(prometheus.NewRegistry(), nil), nil)
 }
+
+// cliCommands lists the varnishadm CLI commands r ran, in order.
+func cliCommands(r *mockRunner) []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var cmds []string
+	for _, c := range r.calls {
+		if strings.HasSuffix(c[0], "varnishadm") {
+			if args := stripAdmOptions(c[1:]); len(args) > 0 {
+				cmds = append(cmds, args[0])
+			}
+		}
+	}
+
+	return cmds
+}
+
+func waitClosed(t *testing.T, ch <-chan struct{}, what string) {
+	t.Helper()
+	select {
+	case <-ch:
+	case <-time.After(5 * time.Second):
+		t.Fatalf("timed out waiting for %s", what)
+	}
+}
+
+// TestStopReloadsBeforeActivation pins that a reload whose vcl.load is still
+// compiling when shutdown stops reloads never activates its VCL. A VCL
+// activated after the drain marked its backend sick brings a fresh, healthy
+// drain backend (measured on Varnish 6.0 and 9.1) and undoes the drain.
+func TestStopReloadsBeforeActivation(t *testing.T) {
+	t.Parallel()
+	loading, release := make(chan struct{}), make(chan struct{})
+	r := &mockRunner{runFn: func(_ string, args []string) (string, error) {
+		if args[0] == "vcl.load" {
+			close(loading)
+			<-release
+		}
+
+		return "200", nil
+	}}
+	m := newTestManager(r)
+	errCh := make(chan error, 1)
+	go func() { errCh <- m.Reload("/tmp/x.vcl") }()
+	waitClosed(t, loading, "vcl.load")
+
+	m.StopReloads()
+	close(release)
+	err := <-errCh
+	if !errors.Is(err, ErrReloadsStopped) {
+		t.Errorf("Reload() = %v, want ErrReloadsStopped", err)
+	}
+	if cmds := cliCommands(r); slices.Contains(cmds, "vcl.use") {
+		t.Errorf("CLI commands %q: vcl.use ran after StopReloads", cmds)
+	}
+}
+
+// TestStopReloadsWaitsForActivation pins that StopReloads returns only once
+// an activation in flight has finished: a VCL change the caller makes next
+// (the drain marking its backend sick) then lands on the VCL that stays
+// active.
+func TestStopReloadsWaitsForActivation(t *testing.T) {
+	t.Parallel()
+	using, release := make(chan struct{}), make(chan struct{})
+	r := &mockRunner{runFn: func(_ string, args []string) (string, error) {
+		if args[0] == "vcl.use" {
+			close(using)
+			<-release
+		}
+
+		return "200", nil
+	}}
+	m := newTestManager(r)
+	errCh := make(chan error, 1)
+	go func() { errCh <- m.Reload("/tmp/x.vcl") }()
+	waitClosed(t, using, "vcl.use")
+
+	stopped := make(chan struct{})
+	go func() { m.StopReloads(); close(stopped) }()
+	select {
+	case <-stopped:
+		t.Fatal("StopReloads returned while vcl.use was in flight")
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(release)
+	waitClosed(t, stopped, "StopReloads")
+	err := <-errCh
+	if err != nil {
+		t.Errorf("Reload() = %v, want nil (activated before the stop)", err)
+	}
+}
+
+// TestStopReloadsEndsRetryWait pins that stopping reloads ends a retry wait
+// at once instead of loading again after --vcl-reload-retry-interval.
+func TestStopReloadsEndsRetryWait(t *testing.T) {
+	t.Parallel()
+	var loads atomic.Int32
+	r := &mockRunner{runFn: func(_ string, args []string) (string, error) {
+		if args[0] == "vcl.load" {
+			loads.Add(1)
+
+			return "", errors.New("connection refused")
+		}
+
+		return "200", nil
+	}}
+	m := newTestManager(r)
+	m.ReloadRetries = 3
+	m.ReloadRetryInterval = time.Hour
+	errCh := make(chan error, 1)
+	go func() { errCh <- m.Reload("/tmp/x.vcl") }()
+	deadline := time.Now().Add(5 * time.Second)
+	for loads.Load() == 0 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+
+	m.StopReloads()
+	select {
+	case err := <-errCh:
+		if !errors.Is(err, ErrReloadsStopped) {
+			t.Errorf("Reload() = %v, want ErrReloadsStopped", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Reload still waiting to retry after StopReloads")
+	}
+	if n := loads.Load(); n != 1 {
+		t.Errorf("vcl.load ran %d times, want 1", n)
+	}
+}
+
+func TestReloadAfterStopReloads(t *testing.T) {
+	t.Parallel()
+	r := &mockRunner{runFn: func(string, []string) (string, error) { return "200", nil }}
+	m := newTestManager(r)
+	m.StopReloads()
+	m.StopReloads() // idempotent
+
+	err := m.Reload("/tmp/x.vcl")
+	if !errors.Is(err, ErrReloadsStopped) {
+		t.Errorf("Reload() = %v, want ErrReloadsStopped", err)
+	}
+	if cmds := cliCommands(r); len(cmds) != 0 {
+		t.Errorf("CLI commands %q after StopReloads, want none", cmds)
+	}
+}

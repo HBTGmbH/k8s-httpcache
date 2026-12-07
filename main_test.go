@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"maps"
 	"math/big"
@@ -485,6 +486,7 @@ type mockManager struct {
 	reloadCount      int
 	forwardedSigs    []os.Signal
 	markSickCalls    []string
+	callOrder        []string // StopReloads and MarkBackendSick, in call order
 	sessionsCalls    int
 	loadCertCalls    []string
 }
@@ -516,9 +518,16 @@ func (m *mockManager) ForwardSignal(sig os.Signal) {
 	m.forwardedSigs = append(m.forwardedSigs, sig)
 }
 
+func (m *mockManager) StopReloads() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.callOrder = append(m.callOrder, "StopReloads")
+}
+
 func (m *mockManager) MarkBackendSick(name string) error {
 	m.mu.Lock()
 	m.markSickCalls = append(m.markSickCalls, name)
+	m.callOrder = append(m.callOrder, "MarkBackendSick "+name)
 	fn := m.markBackendFn
 	m.mu.Unlock()
 	if fn != nil {
@@ -589,6 +598,13 @@ func (m *mockManager) getSessionsCalls() int {
 	defer m.mu.Unlock()
 
 	return m.sessionsCalls
+}
+
+func (m *mockManager) getCallOrder() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	return slices.Clone(m.callOrder)
 }
 
 func (m *mockManager) getForwardedSigs() []os.Signal {
@@ -7189,6 +7205,7 @@ type racyShutdownManager struct {
 }
 
 func (*racyShutdownManager) Reload(string) error                           { return nil }
+func (*racyShutdownManager) StopReloads()                                  {}
 func (m *racyShutdownManager) Done() <-chan struct{}                       { return m.done }
 func (m *racyShutdownManager) Err() error                                  { return m.err }
 func (*racyShutdownManager) MarkBackendSick(string) error                  { return nil }
@@ -8823,6 +8840,90 @@ func TestRunLoop_SignalObservedDuringSlowReload(t *testing.T) {
 		t.Fatal("SIGTERM was not acted on while a reload was in flight")
 	}
 
+	close(h.mgr.done)
+	<-done
+}
+
+// TestRunShutdown_StopsReloadsBeforeDrain pins that shutdown stops VCL
+// reloads before the drain marks its backend sick: a reload still in flight
+// (abandoned by awaitOffLoop) would otherwise activate a VCL afterwards,
+// whose fresh drain backend is healthy, and undo the drain (measured on
+// Varnish 6.0 and 9.1: Connection: close stops).
+func TestRunShutdown_StopsReloadsBeforeDrain(t *testing.T) {
+	t.Parallel()
+	h := newTestHarness()
+	lc := h.loopConfig(h.bcast)
+	lc.drainBackend = drainBackendName
+	close(h.mgr.done) // varnishd exits on the forwarded signal
+
+	if code := runShutdown(lc, func() {}, syscall.SIGTERM); code != 0 {
+		t.Fatalf("runShutdown() = %d, want 0", code)
+	}
+	want := []string{"StopReloads", "MarkBackendSick " + drainBackendName}
+	if got := h.mgr.getCallOrder(); !slices.Equal(got, want) {
+		t.Errorf("calls %q, want %q", got, want)
+	}
+}
+
+// TestRunLoop_SignalDuringReloadKeepsVCLFile pins that a shutdown signal
+// during a reload doesn't delete the VCL file the abandoned reload still
+// loads (and retries): varnishd failed with "Cannot read file" in E2E. The
+// file goes once that reload has ended.
+func TestRunLoop_SignalDuringReloadKeepsVCLFile(t *testing.T) {
+	t.Parallel()
+	h := newTestHarness()
+
+	paths := make(chan string, 1)
+	release := make(chan struct{})
+	releaseOnce := sync.OnceFunc(func() { close(release) })
+	t.Cleanup(releaseOnce)
+	h.mgr.reloadFn = func(path string) error {
+		select {
+		case paths <- path:
+		default:
+		}
+		<-release
+
+		return nil
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	lc := h.loopConfig(h.bcast)
+	go func() {
+		runLoop(ctx, cancel, lc)
+		close(done)
+	}()
+
+	h.frontendCh <- []watcher.Frontend{{Host: "10.0.0.1", Port: 80, Name: "pod-1"}}
+	var path string
+	select {
+	case path = <-paths:
+	case <-time.After(5 * time.Second):
+		t.Fatal("reload never started")
+	}
+	h.sigCh <- syscall.SIGTERM
+	waitForForwardedSignal(t, h.mgr)
+
+	_, err := os.Stat(path)
+	if err != nil {
+		t.Errorf("VCL file of the reload in flight removed on shutdown: %v", err)
+	}
+
+	releaseOnce()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		_, err = os.Stat(path)
+		if errors.Is(err, fs.ErrNotExist) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Errorf("VCL file still there after the reload ended: %v", err)
+
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 	close(h.mgr.done)
 	<-done
 }

@@ -74,6 +74,7 @@ type vclRenderer interface {
 // varnishProcess abstracts varnishd lifecycle (satisfied by *varnish.Manager).
 type varnishProcess interface {
 	Reload(vclPath string) error
+	StopReloads()
 	Done() <-chan struct{}
 	Err() error
 	ForwardSignal(sig os.Signal)
@@ -1576,6 +1577,12 @@ func handleDrain(lc *loopConfig, sig os.Signal) {
 func runShutdown(lc *loopConfig, cancel context.CancelFunc, sig os.Signal) int {
 	slog.Info("received signal, shutting down", "signal", sig)
 
+	// A reload abandoned by awaitOffLoop may still be running: stop it from
+	// activating its VCL. That must come before the drain: a VCL activated
+	// after the drain marked its backend sick has a fresh, healthy drain
+	// backend, which undoes the drain (Connection: close stops).
+	lc.mgr.StopReloads()
+
 	if lc.drainBackend != "" {
 		handleDrain(lc, sig)
 	}
@@ -1630,8 +1637,9 @@ func runShutdown(lc *loopConfig, cancel context.CancelFunc, sig os.Signal) int {
 // longer than terminationGracePeriodSeconds, so the kubelet SIGKILLed the
 // controller with varnishd never signalled. The abandoned call still completes
 // in the background, bounded by its own CLI timeout; its result is discarded
-// because the process is shutting down. The channel is buffered so that
-// goroutine never leaks.
+// because the process is shutting down (and runShutdown stops an abandoned
+// reload from activating its VCL). The channel is buffered so that goroutine
+// never leaks.
 func awaitOffLoop(lc *loopConfig, fn func() error) (os.Signal, error) {
 	result := make(chan error, 1)
 	go func() { result <- fn() }()
@@ -1836,13 +1844,18 @@ func runLoop(_ context.Context, cancel context.CancelFunc, lc *loopConfig) int {
 			return
 		}
 
-		sig, err := awaitOffLoop(lc, func() error { return lc.mgr.Reload(vclPath) })
+		// The reload removes its VCL file when it ends: on a shutdown signal
+		// it is abandoned still running, and varnishd may yet read the file.
+		sig, err := awaitOffLoop(lc, func() error {
+			defer func() { _ = os.Remove(vclPath) }()
+
+			return lc.mgr.Reload(vclPath)
+		})
 		if sig != nil {
 			// Shutting down: leave pendingReload set so nothing is silently
 			// dropped, and let the loop run the shutdown sequence.
 			pendingShutdown = sig
 			pendingReload = true
-			_ = os.Remove(vclPath)
 
 			return
 		}
@@ -1850,7 +1863,6 @@ func runLoop(_ context.Context, cancel context.CancelFunc, lc *loopConfig) int {
 			lc.metrics.VCLReloadsTotal.WithLabelValues("error").Inc()
 			slog.Error("reload error", "error", err)
 			emitEvent(lc, v1.EventTypeWarning, "VCLReloadFailed", fmt.Sprintf("VCL reload failed: %v", err))
-			_ = os.Remove(vclPath)
 
 			// Roll back ONLY when varnishd actually rejected this VCL. Every
 			// other reload failure - a vcl.use error (the VCL already
@@ -1897,7 +1909,6 @@ func runLoop(_ context.Context, cancel context.CancelFunc, lc *loopConfig) int {
 			lc.status.recordReload()
 			lc.status.setEndpointCounts(len(lc.latestFrontends), backendCountsMap(lc.latestBackends))
 		}
-		_ = os.Remove(vclPath)
 		clearPending()
 	}
 

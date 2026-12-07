@@ -38,6 +38,10 @@ var (
 	// because a rollback discards the new template irreversibly (nothing
 	// re-reads the file afterwards).
 	ErrVCLRejected = errors.New("varnishd rejected the VCL")
+
+	// ErrReloadsStopped is a reload's error once StopReloads was called:
+	// the VCL was not (and will not be) activated.
+	ErrReloadsStopped = errors.New("VCL reloads stopped for shutdown")
 )
 
 // vccRejectionMarkers are the substrings varnishd's CLI response carries when
@@ -288,20 +292,27 @@ func (p *execProc) Pid() int                   { return p.cmd.Process.Pid }
 
 // Manager manages the varnishd process and performs VCL reloads via varnishadm.
 type Manager struct {
-	varnishdPath        string
-	varnishadmPath      string
-	varnishstatPath     string
-	listenAddrs         []string
-	extraArgs           []string
-	workDir             string // varnishd -n instance name, forwarded to varnishadm/varnishstat
-	log                 *slog.Logger
-	run                 runner
-	redactor            *redact.Redactor
-	proc                proc
-	majorVersion        atomic.Int64 // major version of varnishd (e.g. 6, 7, 8); atomic: read by the varnishstat scrape goroutine
-	done                chan struct{}
-	err                 error
-	reloadCounter       atomic.Int64
+	varnishdPath    string
+	varnishadmPath  string
+	varnishstatPath string
+	listenAddrs     []string
+	extraArgs       []string
+	workDir         string // varnishd -n instance name, forwarded to varnishadm/varnishstat
+	log             *slog.Logger
+	run             runner
+	redactor        *redact.Redactor
+	proc            proc
+	majorVersion    atomic.Int64 // major version of varnishd (e.g. 6, 7, 8); atomic: read by the varnishstat scrape goroutine
+	done            chan struct{}
+	err             error
+	reloadCounter   atomic.Int64
+	// activateMu is held across vcl.use and by StopReloads, so that no
+	// activation is in flight once StopReloads returns. It guards
+	// reloadsStopped and stopReloads (closed by StopReloads; created on
+	// first use, so a Manager literal works too).
+	activateMu          sync.Mutex
+	reloadsStopped      bool
+	stopReloads         chan struct{}
 	metrics             *telemetry.Metrics
 	AdminTimeout        time.Duration
 	ReloadRetries       int
@@ -551,6 +562,25 @@ func (m *Manager) Reload(vclPath string) error {
 	m.metrics.VCLReloadDurationSeconds.Observe(time.Since(start).Seconds())
 
 	return err
+}
+
+// StopReloads stops VCL reloads for good, for shutdown: a reload in flight
+// returns ErrReloadsStopped instead of activating its VCL (or retrying), and
+// later reloads do nothing. It returns once no vcl.use is in flight, so what
+// the caller changes next in the active VCL stays: the drain marks its
+// backend sick, and a VCL activated after that would bring a fresh, healthy
+// drain backend and undo the drain.
+func (m *Manager) StopReloads() {
+	m.activateMu.Lock()
+	defer m.activateMu.Unlock()
+	if m.reloadsStopped {
+		return
+	}
+	m.reloadsStopped = true
+	if m.stopReloads == nil {
+		m.stopReloads = make(chan struct{})
+	}
+	close(m.stopReloads)
 }
 
 // ForwardSignal sends a signal to the varnishd process.
@@ -836,11 +866,40 @@ func (m *Manager) sendNCSAEvent(eventType, reason, message string) {
 	}
 }
 
+// reloadsStoppedCh returns the channel StopReloads closes.
+func (m *Manager) reloadsStoppedCh() <-chan struct{} {
+	m.activateMu.Lock()
+	defer m.activateMu.Unlock()
+	if m.stopReloads == nil {
+		m.stopReloads = make(chan struct{})
+	}
+
+	return m.stopReloads
+}
+
+// activate runs vcl.use for name unless reloads were stopped. It holds
+// activateMu throughout, so StopReloads waits for it.
+func (m *Manager) activate(name string) (string, error) {
+	m.activateMu.Lock()
+	defer m.activateMu.Unlock()
+	if m.reloadsStopped {
+		return "", ErrReloadsStopped
+	}
+
+	return m.adm("vcl.use", name)
+}
+
 func (m *Manager) reload(vclPath string) error {
 	maxAttempts := 1 + m.ReloadRetries
+	stopped := m.reloadsStoppedCh()
 
 	var lastErr error
 	for attempt := range maxAttempts {
+		select {
+		case <-stopped:
+			return ErrReloadsStopped
+		default:
+		}
 		n := m.reloadCounter.Add(1)
 		name := fmt.Sprintf("%s%d", vclReloadPrefix, n)
 
@@ -875,6 +934,8 @@ func (m *Manager) reload(vclPath string) error {
 				case <-time.After(m.ReloadRetryInterval):
 				case <-m.done:
 					return lastErr
+				case <-stopped:
+					return ErrReloadsStopped
 				}
 
 				continue
@@ -883,8 +944,12 @@ func (m *Manager) reload(vclPath string) error {
 			return lastErr
 		}
 
-		// Activate it.
-		resp, err = m.adm("vcl.use", name)
+		// Activate it, unless shutdown stopped reloads meanwhile (the loaded
+		// VCL then stays cold; varnishd is about to stop).
+		resp, err = m.activate(name)
+		if errors.Is(err, ErrReloadsStopped) {
+			return err
+		}
 		if err != nil {
 			// vcl.load succeeded but activation failed, leaving this VCL
 			// loaded but unused. Discard it best-effort so a failed
