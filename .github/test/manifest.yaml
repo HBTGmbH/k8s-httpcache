@@ -525,6 +525,12 @@ data:
       if (req.url == "/robots.txt") {
         return (synth(700, "static"));
       }
+      # sandbox-test.sh: varnishd reads a file in the service account
+      # directory, which --varnishd-landlock denies (the namespace, not a
+      # secret, next to the token).
+      if (req.url == "/sandbox/sa-namespace") {
+        return (synth(700, "static"));
+      }
 
       if (req.method == "PURGE") {
         if (!client.ip ~ purge) {
@@ -562,6 +568,10 @@ data:
         if (req.url == "/robots.txt") {
           set resp.http.Content-Type = "text/plain; charset=utf-8";
           set resp.body = std.fileread("/etc/k8s-httpcache-static/robots.txt");
+        }
+        if (req.url == "/sandbox/sa-namespace") {
+          set resp.http.Content-Type = "text/plain";
+          set resp.body = std.fileread("/var/run/secrets/kubernetes.io/serviceaccount/namespace");
         }
         return (deliver);
       }
