@@ -30,6 +30,7 @@ import (
 	"github.com/HBTGmbH/k8s-httpcache/internal/config"
 	"github.com/HBTGmbH/k8s-httpcache/internal/redact"
 	"github.com/HBTGmbH/k8s-httpcache/internal/renderer"
+	"github.com/HBTGmbH/k8s-httpcache/internal/sandbox"
 	"github.com/HBTGmbH/k8s-httpcache/internal/telemetry"
 	"github.com/HBTGmbH/k8s-httpcache/internal/varnish"
 	"github.com/HBTGmbH/k8s-httpcache/internal/watcher"
@@ -619,12 +620,12 @@ func (lc *loopConfig) debug(msg string, args ...any) {
 // /readyz. The listener is bound synchronously so a port conflict fails startup
 // cleanly (deferred cleanup runs) rather than from inside the goroutine via
 // [os.Exit]; a fatal serve error is delivered on serverErrCh. It returns the
-// running server so the caller can [http.Server.Shutdown] it on exit, or
-// (nil, nil) when no metrics address is configured.
-func setupMetricsServer(cfg *config.Config, status *statusStore, serverErrCh chan<- error) (*http.Server, error) {
+// running server so the caller can [http.Server.Shutdown] it on exit, and the
+// bound address (for the sandbox's TCP bind rule), or (nil, nil, nil) when no
+// metrics address is configured.
+func setupMetricsServer(cfg *config.Config, status *statusStore, serverErrCh chan<- error) (*http.Server, net.Addr, error) {
 	if cfg.MetricsAddr == "" {
-		//nolint:nilnil // (nil, nil) signals "no metrics server configured"; absence is not an error
-		return nil, nil
+		return nil, nil, nil
 	}
 
 	mux := http.NewServeMux()
@@ -645,7 +646,7 @@ func setupMetricsServer(cfg *config.Config, status *statusStore, serverErrCh cha
 	// runs) rather than from inside the goroutine via [os.Exit].
 	ln, listenErr := (&net.ListenConfig{}).Listen(context.Background(), "tcp", cfg.MetricsAddr)
 	if listenErr != nil {
-		return nil, fmt.Errorf("metrics server listen on %s: %w", cfg.MetricsAddr, listenErr)
+		return nil, nil, fmt.Errorf("metrics server listen on %s: %w", cfg.MetricsAddr, listenErr)
 	}
 	go func() {
 		slog.Info("starting metrics server", "addr", cfg.MetricsAddr)
@@ -659,7 +660,7 @@ func setupMetricsServer(cfg *config.Config, status *statusStore, serverErrCh cha
 		}
 	}()
 
-	return metricsSrv, nil
+	return metricsSrv, ln.Addr(), nil
 }
 
 // main is a thin wrapper around run. It exists so that run's deferred cleanups
@@ -711,11 +712,16 @@ func run() int {
 	serverErrCh := make(chan error, 2)
 
 	// Start Prometheus metrics server if configured.
-	metricsSrv, metricsErr := setupMetricsServer(cfg, status, serverErrCh)
+	metricsSrv, metricsAddr, metricsErr := setupMetricsServer(cfg, status, serverErrCh)
 	if metricsErr != nil {
 		slog.Error("metrics server", "error", metricsErr)
 
 		return 1
+	}
+	// Every listener the controller binds, for the sandbox's TCP bind rules.
+	var boundAddrs []net.Addr
+	if metricsAddr != nil {
+		boundAddrs = append(boundAddrs, metricsAddr)
 	}
 	if metricsSrv != nil {
 		// Shut the metrics server down last (this defer is registered early, so
@@ -1117,6 +1123,7 @@ func run() int {
 
 			return 1
 		}
+		boundAddrs = append(boundAddrs, ln.Addr())
 		go func() {
 			slog.Info("starting broadcast server", "addr", cfg.BroadcastAddr)
 
@@ -1167,6 +1174,21 @@ func run() int {
 		return 1
 	}
 	defer mgr.CleanupTLS()
+
+	// Sandbox the controller now that varnishd runs: varnishd, and the VCL
+	// compiler it executes, stay outside; every listener is bound; the
+	// varnishadm, varnishstat and varnishncsa processes started from here on
+	// inherit it. Everything below, including the initial TLS certificates,
+	// already runs sandboxed.
+	err = applySandbox(cfg, mgr.Pid(), boundAddrs)
+	if err != nil {
+		slog.Error("sandbox", "error", err)
+		// Don't leave varnishd behind (see Manager.Start).
+		mgr.ForwardSignal(syscall.SIGKILL)
+		<-mgr.Done()
+
+		return 1
+	}
 
 	status.setTLSConfig(len(cfg.TLSCerts) > 0, mgr.TLSSupported(), len(cfg.TLSCerts))
 
@@ -2652,6 +2674,24 @@ func appendUnique(slice []string, s string) []string {
 	}
 
 	return append(slice, s)
+}
+
+// applySandbox derives the process sandbox policy from cfg, the running
+// varnishd (its working directory) and the bound listeners, and enforces it on
+// the whole process (see internal/sandbox). A layer the kernel lacks is only a
+// warning.
+func applySandbox(cfg *config.Config, varnishdPID int, listeners []net.Addr) error {
+	policy, err := sandbox.FromConfig(cfg, varnishdPID, listeners...)
+	if err != nil {
+		return fmt.Errorf("deriving the policy: %w", err)
+	}
+	res, err := sandbox.Apply(&policy, slog.Default())
+	if err != nil {
+		return fmt.Errorf("applying: %w", err)
+	}
+	slog.Info("process sandbox applied", "sandbox", res.String())
+
+	return nil
 }
 
 // buildNCSAArgs converts varnishncsa config flags into command-line arguments.

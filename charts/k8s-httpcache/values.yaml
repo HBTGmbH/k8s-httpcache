@@ -144,6 +144,12 @@ excludeAnnotations: []
 # When neither varnish nor vinyl paths are set, auto-detection is used:
 # if "vinyld" is found on PATH, Vinyl Cache binaries are preferred,
 # otherwise Varnish Cache binaries are used.
+# Varnish 6 (official varnish:6.0 image): the binaries on PATH are wrapper
+# scripts, which break version detection and which the Landlock sandbox does
+# not let run other programs. Set the real binaries: varnishdPath
+# /usr/sbin/varnishd, varnishadmPath /usr/bin/varnishadm, varnishstatPath
+# /usr/bin/varnishstat (and varnishncsa.path /usr/bin/varnishncsa), plus
+# "-n /var/lib/varnish" in the varnishd args. See the README "Varnish 6 notes".
 varnish:
   # -- Path to varnishd binary (empty = auto-detect)
   varnishdPath: ""
@@ -290,6 +296,22 @@ logging:
   level: ""
   # -- Log format: text, json (empty = app default text)
   format: ""
+
+# ===========================================================================
+# Process sandbox
+# ===========================================================================
+# The controller sandboxes itself with Landlock and a seccomp filter once
+# varnishd runs (varnishd itself is not affected); see the README "Process
+# sandbox". Both are on in the app by default.
+sandbox:
+  # -- Landlock: file access only to the paths the controller needs, execution
+  # only of varnishadm/varnishstat/varnishncsa (the binaries themselves: a
+  # wrapper script cannot run other programs), TCP bind only to its own ports
+  # (`--landlock`; empty = app default true)
+  landlock: ""
+  # -- seccomp filter: listen, Multipath TCP, io_uring and foreign-ABI syscalls
+  # fail (`--seccomp`; empty = app default true)
+  seccomp: ""
 
 # ===========================================================================
 # VCL settings

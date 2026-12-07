@@ -619,6 +619,15 @@ func (m *Manager) StopNCSA() {
 	<-m.ncsaDone
 }
 
+// Pid returns the process ID of the running varnishd (0 before Start).
+func (m *Manager) Pid() int {
+	if m.proc == nil {
+		return 0
+	}
+
+	return m.proc.Pid()
+}
+
 // Done returns a channel that is closed when varnishd exits.
 func (m *Manager) Done() <-chan struct{} {
 	return m.done

@@ -1736,6 +1736,18 @@ func TestExtractWorkDir(t *testing.T) {
 	}
 }
 
+func TestPid(t *testing.T) {
+	t.Parallel()
+	m := New("varnishd", "varnishadm", nil, nil, "", telemetry.NewMetrics(prometheus.NewRegistry(), nil), redact.NewRedactor())
+	if got := m.Pid(); got != 0 {
+		t.Errorf("Pid() before Start = %d, want 0", got)
+	}
+	m.proc = &mockProc{pid: 4242}
+	if got := m.Pid(); got != 4242 {
+		t.Errorf("Pid() = %d, want 4242", got)
+	}
+}
+
 func TestActiveSessionsWithWorkDir(t *testing.T) {
 	t.Parallel()
 	varnishstatOutput := `{
