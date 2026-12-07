@@ -31,9 +31,10 @@ A replacement for [kube-httpcache](https://github.com/mittwald/kube-httpcache) w
 - Prometheus metrics for VCL reloads, endpoint counts, broadcast stats, and more - plus a built-in [varnishstat exporter](#varnishstat-exporter), so no separate `prometheus-varnish-exporter` sidecar is needed
 - [ExternalName service](#externalname-services) support for hostname-based backends
   - https://github.com/mittwald/kube-httpcache/issues/39
-- Native [frontend TLS/HTTPS termination](#tls--https) (Varnish 9+) with certificates from `kubernetes.io/tls` Secrets ([`--tls-cert`](#tls--https)), hot-rotated on renewal without restarting Varnish (cache stays warm), with SNI for multiple certificates
+- Native [frontend TLS/HTTPS termination](#tls--https) (Varnish Cache 9+, not Vinyl Cache) with certificates from `kubernetes.io/tls` Secrets ([`--tls-cert`](#tls--https)), hot-rotated on renewal without restarting Varnish (cache stays warm), with SNI for multiple certificates
 - Template values from Kubernetes ConfigMaps ([`--values`](#values-specification)), Secrets ([`--secrets`](#secrets-specification)), or mounted directories ([`--values-dir`](#values-from-directories)), dynamically reloaded on changes
 - Secret values and TLS private keys are automatically [redacted](#security-considerations) from varnishd and varnishncsa output, varnishadm responses, error messages, and Kubernetes Events
+- A [process sandbox](#process-sandbox) (Landlock and seccomp) that the controller applies to itself once varnishd runs: file access only to the paths it needs, execution only of varnishadm/varnishstat/varnishncsa, TCP bind only to its own ports
 - Cross-namespace backends and values via `namespace/service` syntax
 - All [Sprig](http://masterminds.github.io/sprig/) template functions available in VCL templates (including [`env`](http://masterminds.github.io/sprig/os.html) for environment variables), with optional [Sprout](https://docs.atom.codes/sprout) support via `--template-funcs=sprout`
   - https://github.com/mittwald/kube-httpcache/issues/53
@@ -262,7 +263,7 @@ k8s-httpcache [flags] [-- varnishd-args...]
 | `--backend-selector` | | Label selector for automatic backend discovery (repeatable). See [Dynamic backend discovery](#dynamic-backend-discovery). |
 | `--values` | | ConfigMap to watch for template values (repeatable). See [Values specification](#values-specification). |
 | `--secrets` | | Secret to watch for template values (repeatable). See [Secrets specification](#secrets-specification). |
-| `--tls-cert` | | `kubernetes.io/tls` Secret to install as a frontend TLS certificate (Varnish 9+, repeatable). See [TLS / HTTPS](#tls--https). |
+| `--tls-cert` | | `kubernetes.io/tls` Secret to install as a frontend TLS certificate (Varnish Cache 9+, not Vinyl Cache; repeatable). See [TLS / HTTPS](#tls--https). |
 | `--values-dir` | | Directory to poll for YAML template values (repeatable). See [Values from directories](#values-from-directories). |
 | `--values-dir-poll-interval` | `5s` | Poll interval for `--values-dir` directories (only effective when `--values-dir-watch` is enabled; otherwise the directories are read once at startup) |
 | `--exclude-annotations` | | Annotation keys or prefixes to exclude from backend annotations (repeatable; trailing `*` for prefix match, e.g. `kubectl.kubernetes.io/*`). `kubectl.kubernetes.io/last-applied-configuration` is always excluded by default. |
@@ -567,6 +568,13 @@ Events require RBAC permission to `create` and `patch` the `events` resource (se
 | `--log-level` | `INFO` | Log level: `DEBUG`, `INFO`, `WARN`, `ERROR` |
 | `--log-format` | `text` | Log format: `text`, `json` |
 
+### Process sandbox flags
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--landlock` | `true` | Restrict the controller with Landlock once varnishd runs (see [Process sandbox](#process-sandbox)). Disable with `--landlock=false`. |
+| `--seccomp` | `true` | Install the controller's seccomp filter once varnishd runs (see [Process sandbox](#process-sandbox)). Disable with `--seccomp=false`. |
+
 ### Tuning debounce
 
 In a typical Kubernetes deployment, endpoint changes arrive in bursts - for example when a `Deployment` scales up/down or a rolling update replaces pods. The `--debounce` and `--debounce-max` flags control how these bursts are batched into VCL reloads.
@@ -663,13 +671,16 @@ In most cases, no path flags are needed - auto-detection handles the selection b
 
 ### Varnish 6 notes
 
-In the official `varnish:6.0` image, `varnishd`, `varnishadm`, and `varnishstat` on `$PATH` are wrapper scripts that always inject `-n /var/lib/varnish`. That breaks `varnishd -V` (used to detect the version at startup). Use `--varnishd-path` to point to the real binary:
+In the official `varnish:6.0` image, `varnishd`, `varnishadm`, `varnishstat`, and `varnishncsa` on `$PATH` are wrapper scripts that always inject `-n /var/lib/varnish`. That breaks `varnishd -V` (used to detect the version at startup), and the [process sandbox](#process-sandbox) does not let a wrapper run the programs it starts. Point every path flag at the real binary:
 
 ```
 --varnishd-path=/usr/sbin/varnishd
+--varnishadm-path=/usr/bin/varnishadm
+--varnishstat-path=/usr/bin/varnishstat
+--varnishncsa-path=/usr/bin/varnishncsa   # only with --varnishncsa-enabled
 ```
 
-Varnish 6 also does not default to `/var/lib/varnish` as working directory. Pass `-n` explicitly via the `--` separator; k8s-httpcache forwards the `-n` value to varnishadm, varnishstat, and varnishncsa automatically, so all of them use the same working directory. Use `/var/lib/varnish`, since that is what the image's `varnishadm`/`varnishstat` wrappers hard-code:
+Varnish 6 also does not default to `/var/lib/varnish` as working directory. Pass `-n` explicitly via the `--` separator; k8s-httpcache forwards the `-n` value to varnishadm, varnishstat, and varnishncsa automatically, so all of them use the same working directory. Use `/var/lib/varnish`, the directory the image's wrappers hard-code:
 
 ```
 -- -n /var/lib/varnish
@@ -906,6 +917,37 @@ Secret values are rendered directly into VCL and passed to Varnish, so it is imp
 - **Varnish process output and error messages.** When VCL compilation fails, `varnishd` and `varnishadm` may include VCL source lines - containing rendered secrets - in their error output. k8s-httpcache automatically redacts all known secret values (6 bytes or longer) from varnishd and varnishncsa output, varnishadm responses, error messages, and Kubernetes Events. TLS private keys from `--tls-cert` are redacted as well. This protects against accidental exposure in logs, but the redactor only covers values it knows about - secrets must be loaded via `--secrets` to be redacted. Values read from mounted directories via `--values-dir` are **not** redacted, even if the directory is a mounted Secret.
 - **Varnish shared memory log (VSL).** Varnish logs request and response headers to its shared memory log, accessible via `varnishlog` / `varnishncsa`. If a secret is set on a header, it will appear in VSL. This is outside the control of k8s-httpcache. If you expose VSL tooling, be aware that header values may contain secrets.
 
+### Process sandbox
+
+On Linux, k8s-httpcache sandboxes itself with [Landlock](https://docs.kernel.org/userspace-api/landlock.html) and a seccomp filter once varnishd has started (and every listener is bound). Container seccomp profiles such as Kubernetes `RuntimeDefault` can't restrict which files a process opens or executes, so k8s-httpcache adds this on top. Both layers are on by default. `--landlock=false` and `--seccomp=false` turn one off, with a startup warning.
+
+The sandbox covers the controller and the `varnishadm`, `varnishstat` and `varnishncsa` processes it starts, which inherit it. It does **not** cover varnishd itself (or the C compiler varnishd runs for every VCL load): varnishd is started before the sandbox and keeps the permissions of the container.
+
+- **Landlock** (best effort):
+  - Files are limited to what the configuration needs: read-write for the temp directory (`$TMPDIR`, default `/tmp`: rendered VCL files and the TLS certificate directory) and the directory of `--varnishncsa-output`; read-write (no create) for `/dev/null`; read-only for the directory holding `--vcl-template`, every `--values-dir`, varnishd's working directory (read from the running varnishd, so `-n`, `VARNISH_DEFAULT_N`/`VINYL_DEFAULT_N` and the image's built-in default all apply), the directory holding varnishd's `-S` secret file (varnishadm reads it), the service account directory (`/var/run/secrets/kubernetes.io/serviceaccount`), the kubeconfig file when running outside a cluster, the resolver files in `/etc` (and the directory a symlinked `/etc/resolv.conf` points into), `/proc/self` and `/proc/stat` (the process metrics), and what the dynamic loader reads to start the helpers: `/lib`, `/lib64`, `/usr/lib`, `/usr/lib64`, `/usr/local/lib`, `/usr/share/zoneinfo`, `/etc/ld.so.cache`, `/etc/localtime`, plus the directories from `LD_LIBRARY_PATH`, the helpers' RPATH/RUNPATH, `/etc/ld.so.conf` (and its includes) and `/etc/ld-musl-*.path`, so a Varnish installed under `/opt` works too, and `TZ`/`TZDIR` when they name a file or directory. Symlinks are resolved at startup. The template, values and secret files are granted as the directory that holds them, so ConfigMap and Secret volumes keep working across updates.
+  - Only the `--varnishadm-path`/`--vinyladm-path` and `--varnishstat-path`/`--vinylstat-path` binaries (and `--varnishncsa-path`/`--vinylncsa-path` with `--varnishncsa-enabled`) can be executed, found on `PATH` like the controller runs them, plus their ELF interpreter (the dynamic loader), or a `#!` script's interpreter. Nothing a wrapper script runs in turn is allowed (startup warns about a script helper), so point the path flags at the real binaries; see [Varnish 6 notes](#varnish-6-notes).
+  - With Landlock ABI 4+, TCP `bind` is limited to the metrics and broadcast ports. Outgoing connections are not restricted (the API server, broadcast fan-out, varnishd's admin port).
+  - With ABI 6+, the sandbox can't connect to abstract unix sockets outside it. Signals are **not** scoped: the controller must keep signalling varnishd.
+- **seccomp:** `listen` fails with `EPERM` (every listener already listens; Landlock checks only `bind`, and `listen` on an unbound socket would bind a random port without one), and so do Multipath TCP sockets (Landlock's TCP rules don't cover MPTCP), `io_uring_setup` (io_uring can create sockets out of seccomp's sight), and all syscalls made through another ABI (i386 `int 0x80`, x32 on amd64, AArch32 on arm64). `execve` stays allowed (Landlock limits what can be executed).
+
+What this stops: a compromised controller (for example through the broadcast server or a malicious API response) can't read files outside the list (other mounted secrets, the cache's storage files), can't write outside the temp directory, can't run anything but the cache's own CLI tools, and can't open a new listener. What it doesn't stop: anything the controller itself may do, including reading the service account token and talking to the Kubernetes API with its RBAC, and anything varnishd may do. Treat it as one layer next to the read-only, non-root, no-capabilities container and a NetworkPolicy.
+
+Landlock needs `CONFIG_SECURITY_LANDLOCK` and `landlock` in the active LSM list (most distribution kernels; check `cat /sys/kernel/security/lsm`). Each ABI level adds restrictions, and k8s-httpcache uses whatever the kernel offers:
+
+| ABI | Kernel | Adds |
+|---|---|---|
+| 1 | 5.13 | file system rules (incl. execute) |
+| 2 | 5.19 | renaming and linking across directories |
+| 3 | 6.2 | truncation |
+| 4 | 6.7 | TCP bind |
+| 5 | 6.10 | `ioctl` on device files |
+| 6 | 6.12 | abstract unix socket scope (k8s-httpcache doesn't scope signals) |
+| 7+ | 6.15+ | audit-log controls and further rights; from ABI 9, connecting to pathname unix sockets is denied too |
+
+ABI 6+ also needs the kernel's fix for the signal-scoping erratum; otherwise k8s-httpcache (via go-landlock) uses ABI 5. Distribution kernels may backport features. Without Landlock, or without seccomp, the controller logs a warning and runs anyway. That includes a container runtime whose seccomp profile still blocks the `landlock_*` syscalls (older Docker and containerd default profiles). After varnishd started, the log shows what is active: `msg="process sandbox applied" sandbox=landlock:v6+seccomp` (`sandbox=seccomp` without Landlock, `sandbox=off` with both layers disabled, or on other operating systems). The line before it, `sandbox: Landlock enforced`, lists the enforced ABI, the kernel's ABI and every path and port granted.
+
+If something fails with `permission denied` on Linux, the controller or a helper opened a path that isn't on the list (for example a kubeconfig with an exec credential plugin when running outside a cluster, or a helper binary that is a script with an unusual interpreter). Set `--landlock=false` to confirm, and please report it.
+
 ## Serving static files
 
 Varnish can serve small static assets - `robots.txt`, a health/version JSON, a
@@ -1020,7 +1062,7 @@ sub vcl_synth {
 
 Varnish Cache **9.0** introduced native, in-core TLS. k8s-httpcache uses it to terminate HTTPS at the frontend, loading certificates from Kubernetes `kubernetes.io/tls` Secrets and rotating them **without restarting Varnish** (the cache stays warm).
 
-> **Requires Varnish/Vinyl major version ≥ 9** (and a TLS-enabled build). Starting with `--tls-cert` on an older version is a fatal error.
+> **Requires Varnish Cache major version ≥ 9** (and a TLS-enabled build). Starting with `--tls-cert` on an older version is a fatal error. **Vinyl Cache has no native TLS:** `vinyld` (9.1) rejects the `https` listener protocol with `Unknown protocol 'https'` and exits at startup, so terminate TLS in front of Vinyl Cache (an ingress controller, a load balancer, or a sidecar) instead.
 
 ### How it works
 

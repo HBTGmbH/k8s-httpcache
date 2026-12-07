@@ -56,7 +56,7 @@ vclTemplate: /etc/k8s-httpcache/vcl.tmpl
 # -- Varnish listen addresses (repeatable).
 # Each entry is passed as --listen-addr value.
 # Example: ["http=:8080,HTTP", "https=:8443,PROXY"]
-# For native frontend TLS (Varnish 9+), add an https listener and configure
+# For native frontend TLS (Varnish Cache 9+; Vinyl Cache has none), add an https listener and configure
 # tlsCerts below, e.g. ["http=:8080,http", "https=:8443,https"].
 # Default (empty list): the application default "http=:8080,HTTP" is used.
 listenAddrs: []
@@ -94,7 +94,7 @@ secrets: []
 # - name: mysecrets
 #   secret: my-secret
 
-# -- kubernetes.io/tls Secrets to install as frontend TLS certificates (Varnish 9+, repeatable).
+# -- kubernetes.io/tls Secrets to install as frontend TLS certificates (Varnish Cache 9+, not Vinyl Cache; repeatable).
 # Each entry: { name, secret } where secret references a Secret with tls.crt/tls.key
 # (e.g. produced by cert-manager). Generates --tls-cert=name:secret.
 # Requires an https listener in listenAddrs (e.g. "https=:8443,https").
@@ -144,6 +144,12 @@ excludeAnnotations: []
 # When neither varnish nor vinyl paths are set, auto-detection is used:
 # if "vinyld" is found on PATH, Vinyl Cache binaries are preferred,
 # otherwise Varnish Cache binaries are used.
+# Varnish 6 (official varnish:6.0 image): the binaries on PATH are wrapper
+# scripts, which break version detection and which the Landlock sandbox does
+# not let run other programs. Set the real binaries: varnishdPath
+# /usr/sbin/varnishd, varnishadmPath /usr/bin/varnishadm, varnishstatPath
+# /usr/bin/varnishstat (and varnishncsa.path /usr/bin/varnishncsa), plus
+# "-n /var/lib/varnish" in the varnishd args. See the README "Varnish 6 notes".
 varnish:
   # -- Path to varnishd binary (empty = auto-detect)
   varnishdPath: ""
@@ -290,6 +296,22 @@ logging:
   level: ""
   # -- Log format: text, json (empty = app default text)
   format: ""
+
+# ===========================================================================
+# Process sandbox
+# ===========================================================================
+# The controller sandboxes itself with Landlock and a seccomp filter once
+# varnishd runs (varnishd itself is not affected); see the README "Process
+# sandbox". Both are on in the app by default.
+sandbox:
+  # -- Landlock: file access only to the paths the controller needs, execution
+  # only of varnishadm/varnishstat/varnishncsa (the binaries themselves: a
+  # wrapper script cannot run other programs), TCP bind only to its own ports
+  # (`--landlock`; empty = app default true)
+  landlock: ""
+  # -- seccomp filter: listen, Multipath TCP, io_uring and foreign-ABI syscalls
+  # fail (`--seccomp`; empty = app default true)
+  seccomp: ""
 
 # ===========================================================================
 # VCL settings

@@ -161,6 +161,23 @@ linters:
               desc: broadcast may import only internal/telemetry and internal/watcher
             - pkg: k8s-httpcache/internal/varnish
               desc: broadcast may import only internal/telemetry and internal/watcher
+        # sandbox may import only internal/config.
+        sandbox:
+          files:
+            - '**/internal/sandbox/**'
+          deny:
+            - pkg: k8s-httpcache/internal/broadcast
+              desc: sandbox may import only internal/config
+            - pkg: k8s-httpcache/internal/redact
+              desc: sandbox may import only internal/config
+            - pkg: k8s-httpcache/internal/renderer
+              desc: sandbox may import only internal/config
+            - pkg: k8s-httpcache/internal/telemetry
+              desc: sandbox may import only internal/config
+            - pkg: k8s-httpcache/internal/varnish
+              desc: sandbox may import only internal/config
+            - pkg: k8s-httpcache/internal/watcher
+              desc: sandbox may import only internal/config
     govet:
       enable-all: true
       disable:

@@ -39,6 +39,7 @@ const (
 	catDrain     = "Drain:"
 	catTemplate  = "Template:"
 	catTiming    = "Timing and logging:"
+	catSandbox   = "Process sandbox:"
 
 	// Default Varnish Cache binary names.
 	binVarnishd    = "varnishd"
@@ -486,6 +487,11 @@ type Config struct {
 	VarnishncsaOutput          string // -w file path (empty = stdout)
 	VarnishncsaPrefix          string // line prefix for stdout output
 	ExcludeAnnotations         []string
+	// Landlock and Seccomp switch the process sandbox layers the
+	// controller applies to itself once varnishd is running (see
+	// internal/sandbox).
+	Landlock bool
+	Seccomp  bool
 }
 
 // isValidDNSLabel checks whether s is a valid RFC 1123 DNS label:
@@ -1191,6 +1197,22 @@ func parse(version string, args []string, w io.Writer) (*Config, error) {
 				Usage:       "Log format (text, json)",
 				Value:       logFormatText,
 				Destination: &c.LogFormat,
+			},
+
+			// Process sandbox
+			&cli.BoolFlag{
+				Name:        "landlock",
+				Category:    catSandbox,
+				Usage:       "Restrict the controller (and the varnishadm/varnishstat/varnishncsa it starts, not varnishd) with Landlock once varnishd runs: file access to the paths it needs, execution to those binaries, TCP bind to its own ports. Best effort by kernel. Disable with --landlock=false.",
+				Value:       true,
+				Destination: &c.Landlock,
+			},
+			&cli.BoolFlag{
+				Name:        "seccomp",
+				Category:    catSandbox,
+				Usage:       "Install a seccomp filter on the controller once varnishd runs: listen, Multipath TCP sockets, io_uring and foreign-ABI syscalls fail with EPERM. Disable with --seccomp=false.",
+				Value:       true,
+				Destination: &c.Seccomp,
 			},
 		},
 		Action: func(_ context.Context, cmd *cli.Command) error {

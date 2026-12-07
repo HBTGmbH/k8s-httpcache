@@ -353,6 +353,20 @@ done
 echo "$zeros" | grep -qE '^  revisionHistoryLimit: 0$' ||
   fail "revisionHistoryLimit: 0 dropped from the rendered Deployment"
 
+echo "=== chart contract: sandbox switches reach the controller ==="
+# Turning a sandbox layer off (false) is the documented escape hatch, so it
+# must render; unset or null must leave the app default (on) in place.
+sandbox_args() {
+  helm template "$CHART" "${IMG[@]}" "$@" --show-only templates/workload.yaml | grep -oE -- '--(landlock|seccomp)=[^ ]*' || true
+}
+[ -z "$(sandbox_args)" ] || fail "sandbox flags rendered without sandbox values: $(sandbox_args)"
+[ -z "$(sandbox_args --set sandbox.landlock=null --set sandbox.seccomp=null)" ] ||
+  fail "null sandbox values rendered flags: $(sandbox_args --set sandbox.landlock=null --set sandbox.seccomp=null)"
+off="$(sandbox_args --set sandbox.landlock=false --set sandbox.seccomp=false)"
+for expect in --landlock=false --seccomp=false; do
+  echo "$off" | grep -qxF -- "$expect" || fail "sandbox off not rendered: ${expect} missing (got: ${off})"
+done
+
 echo "=== chart contract: broadcast write timeout exceeds read + client ==="
 # The binary refuses to start unless --broadcast-write-timeout exceeds
 # --broadcast-read-timeout + --broadcast-client-timeout; raising one alone

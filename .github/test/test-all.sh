@@ -18,6 +18,7 @@ tests=(
   drain-test.sh
   topology-test.sh
   rollout-test.sh
+  sandbox-test.sh
   tls-test.sh
 )
 

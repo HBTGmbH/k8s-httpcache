@@ -56,6 +56,15 @@ The CI uses [gotestsum](https://github.com/gotestyourself/gotestsum) for nicer o
 gotestsum --format testdox -- -race ./...
 ```
 
+The process sandbox tests (`internal/sandbox`) apply Landlock and seccomp in a
+re-executed child of the test binary, and skip the Landlock cases on kernels
+without it. On macOS, run them in a Linux container, for example:
+
+```bash
+GOOS=linux CGO_ENABLED=0 go test -c -o /tmp/sandbox.test ./internal/sandbox
+podman run --rm --user 1000:1000 -v /tmp/sandbox.test:/sandbox.test:ro varnish:9.1.0 /sandbox.test -test.v
+```
+
 ### Linting
 
 Run all linting checks (aborts on first failure):
@@ -173,6 +182,7 @@ The CI runs E2E tests against a kind cluster. To run them locally:
    .github/test/drain-test.sh               # connection draining
    .github/test/topology-test.sh            # topology-aware routing
    .github/test/rollout-test.sh             # zero-downtime rollout (requires oha)
+   .github/test/sandbox-test.sh             # Landlock/seccomp enforced in the pod: probe denials and a --landlock=false control run
    .github/test/tls-test.sh                 # native Varnish 9 TLS: serve, rotate, fallback (Varnish 9 only)
    ```
 
@@ -223,6 +233,12 @@ The CI runs E2E tests against a kind cluster. To run them locally:
 - The `.golangci.yml` enforces the project's style rules - if the linter is happy, the style is fine.
 - Use `gofmt` for formatting (enforced by CI).
 - VCL templates use `<<` / `>>` delimiters by default (configurable via `--template-delims`).
+- The controller sandboxes itself once varnishd runs (Landlock and seccomp,
+  `internal/sandbox`). When the controller, or the varnishadm, varnishstat and
+  varnishncsa processes it starts, opens a new file, directory or executable
+  after startup, add it to `sandbox.FromConfig` and to the README's
+  [Process sandbox](README.md#process-sandbox) section, and run the E2E suite
+  (the sandbox is on there).
 
 ## Releasing
 

@@ -186,7 +186,7 @@ template delimiters), not to Helm:
 | istio.virtualService.tcp | list | `[]` | TCP routes |
 | istio.virtualService.tls | list | `[]` | TLS routes |
 | lifecycle | object | `{}` | Container lifecycle hooks (e.g. preStop, postStart) |
-| listenAddrs | list | `[]` | Varnish listen addresses (repeatable). Each entry is passed as --listen-addr value. Example: ["http=:8080,HTTP", "https=:8443,PROXY"] For native frontend TLS (Varnish 9+), add an https listener and configure tlsCerts below, e.g. ["http=:8080,http", "https=:8443,https"]. Default (empty list): the application default "http=:8080,HTTP" is used. |
+| listenAddrs | list | `[]` | Varnish listen addresses (repeatable). Each entry is passed as --listen-addr value. Example: ["http=:8080,HTTP", "https=:8443,PROXY"] For native frontend TLS (Varnish Cache 9+; Vinyl Cache has none), add an https listener and configure tlsCerts below, e.g. ["http=:8080,http", "https=:8443,https"]. Default (empty list): the application default "http=:8080,HTTP" is used. |
 | livenessProbe | object | `{"failureThreshold":3,"httpGet":{"path":"/healthz","port":"http-m"},"periodSeconds":1}` | Liveness probe configuration (only used when metrics.enabled is true) |
 | logging.format | string | `""` | Log format: text, json (empty = app default text) |
 | logging.level | string | `""` | Log level: DEBUG, INFO, WARN, ERROR (empty = app default INFO) |
@@ -238,6 +238,8 @@ template delimiters), not to Helm:
 | resources | object | `{}` | Resource requests and limits |
 | revisionHistoryLimit | string | `""` | Number of old ReplicaSets to retain for rollback |
 | runtimeClassName | string | `""` | Runtime class name (e.g. gVisor, Kata Containers) |
+| sandbox.landlock | string | `""` | Landlock: file access only to the paths the controller needs, execution only of varnishadm/varnishstat/varnishncsa (the binaries themselves: a wrapper script cannot run other programs), TCP bind only to its own ports (`--landlock`; empty = app default true) |
+| sandbox.seccomp | string | `""` | seccomp filter: listen, Multipath TCP, io_uring and foreign-ABI syscalls fail (`--seccomp`; empty = app default true) |
 | schedulerName | string | `""` | Scheduler name for the pods |
 | secrets | list | `[]` | Secrets to watch for template values (repeatable). Each entry: { name, secret } Generates --secrets=name:secret |
 | securityContext | object | `{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"privileged":false,"readOnlyRootFilesystem":true,"runAsGroup":1000,"runAsNonRoot":true,"runAsUser":1000}` | Container-level security context |
@@ -280,7 +282,7 @@ template delimiters), not to Helm:
 | tests.kubectlImage | string | `"alpine/kubectl:1.37.3"` | Image (pinned, not :latest) for the kubectl-based RBAC `helm test` pod. Uses a shell-capable image with pinnable tags (registry.k8s.io/kubectl is distroless with no shell; bitnami/kubectl no longer publishes version tags). |
 | timing.kubeApiTimeout | string | `""` | Timeout for one-shot Kubernetes API calls at startup (empty = app default 30s) |
 | timing.startupTimeout | string | `""` | Max time to wait for the initial endpoint snapshot at startup (empty = app default 3m, 0 = no limit) |
-| tlsCerts | list | `[]` | kubernetes.io/tls Secrets to install as frontend TLS certificates (Varnish 9+, repeatable). Each entry: { name, secret } where secret references a Secret with tls.crt/tls.key (e.g. produced by cert-manager). Generates --tls-cert=name:secret. Requires an https listener in listenAddrs (e.g. "https=:8443,https"). Certificates are hot-reloaded on rotation without restarting Varnish; multiple entries are selected by SNI. The 'name' is a logical/SNI label. |
+| tlsCerts | list | `[]` | kubernetes.io/tls Secrets to install as frontend TLS certificates (Varnish Cache 9+, not Vinyl Cache; repeatable). Each entry: { name, secret } where secret references a Secret with tls.crt/tls.key (e.g. produced by cert-manager). Generates --tls-cert=name:secret. Requires an https listener in listenAddrs (e.g. "https=:8443,https"). Certificates are hot-reloaded on rotation without restarting Varnish; multiple entries are selected by SNI. The 'name' is a logical/SNI label. |
 | tolerations | list | `[]` | Tolerations |
 | topologySpreadConstraints | list | `[]` | Topology spread constraints |
 | values | list | `[]` | ConfigMaps to watch for template values (repeatable). Each entry: { name, configmap } Generates --values=name:configmap |

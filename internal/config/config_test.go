@@ -2697,6 +2697,41 @@ func TestParseValuesDirWatchInheritsFileWatch(t *testing.T) {
 	}
 }
 
+// --- --landlock / --seccomp flag tests ---
+
+func TestParseSandboxFlags(t *testing.T) {
+	t.Parallel()
+	vcl := makeTempVCL(t)
+	base := []string{"test", "--service-name=s", "--namespace=default", "--vcl-template=" + vcl}
+
+	cases := []struct {
+		name     string
+		extra    []string
+		landlock bool
+		seccomp  bool
+	}{
+		{"defaults: both on", nil, true, true},
+		{"landlock off", []string{"--landlock=false"}, false, true},
+		{"seccomp off", []string{"--seccomp=false"}, true, false},
+		{"both off", []string{"--landlock=false", "--seccomp=false"}, false, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			cfg, err := Parse("", slices.Concat(base, tc.extra))
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if cfg.Landlock != tc.landlock {
+				t.Errorf("Landlock = %v, want %v", cfg.Landlock, tc.landlock)
+			}
+			if cfg.Seccomp != tc.seccomp {
+				t.Errorf("Seccomp = %v, want %v", cfg.Seccomp, tc.seccomp)
+			}
+		})
+	}
+}
+
 // --- --template-delims flag tests ---
 
 func TestParseTemplateDelimsDefault(t *testing.T) {

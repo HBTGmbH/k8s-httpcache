@@ -7628,12 +7628,15 @@ func TestSetupMetricsServer_DisabledWhenNoAddr(t *testing.T) {
 	cfg := &config.Config{MetricsAddr: ""}
 	errCh := make(chan error, 1)
 
-	srv, err := setupMetricsServer(cfg, &statusStore{}, errCh)
+	srv, addr, err := setupMetricsServer(cfg, &statusStore{}, errCh)
 	if err != nil {
 		t.Fatalf("setupMetricsServer with empty addr = %v, want nil", err)
 	}
 	if srv != nil {
 		t.Error("expected a nil server when no metrics address is configured")
+	}
+	if addr != nil {
+		t.Errorf("addr = %v, want nil when no metrics address is configured", addr)
 	}
 }
 
@@ -7654,7 +7657,7 @@ func TestSetupMetricsServer_ListenError(t *testing.T) {
 	}
 	errCh := make(chan error, 1)
 
-	srv, gotErr := setupMetricsServer(cfg, &statusStore{}, errCh)
+	srv, _, gotErr := setupMetricsServer(cfg, &statusStore{}, errCh)
 	if gotErr == nil {
 		t.Fatal("setupMetricsServer with an occupied address should return an error")
 	}
@@ -7683,12 +7686,15 @@ func TestSetupMetricsServer_ServesAndShutsDown(t *testing.T) {
 	status := &statusStore{varnishdUp: true} // /healthz returns 200 when varnishd is up
 	errCh := make(chan error, 1)
 
-	srv, err := setupMetricsServer(cfg, status, errCh)
+	srv, boundAddr, err := setupMetricsServer(cfg, status, errCh)
 	if err != nil {
 		t.Fatalf("setupMetricsServer: %v", err)
 	}
 	if srv == nil {
 		t.Fatal("expected a non-nil server when a metrics address is configured")
+	}
+	if boundAddr == nil || boundAddr.String() != addr {
+		t.Errorf("bound addr = %v, want %s", boundAddr, addr)
 	}
 	t.Cleanup(func() { _ = srv.Close() }) // safety net if an assertion fails early
 
