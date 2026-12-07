@@ -1458,6 +1458,17 @@ func TestDetectVersion(t *testing.T) {
 			wantVer: trunkMajorVersion,
 		},
 		{
+			// The real vinyld 9.1.0 banner.
+			name:    "vinyl-cache 9.1",
+			output:  "vinyld (vinyl-cache-9.1.0 revision 7c558af697ded4f5461ff97d83b2febc8d647d50)",
+			wantVer: 9,
+		},
+		{
+			name:    "vinyl-cache trunk",
+			output:  "vinyld (vinyl-cache-trunk revision abc123)",
+			wantVer: trunkMajorVersion,
+		},
+		{
 			name:    "unparseable output",
 			output:  "some random output",
 			wantErr: true,

@@ -53,10 +53,10 @@ kubectl rollout status deployment/k8s-httpcache --timeout=120s >/dev/null 2>&1 |
 version_output=""
 for _ in $(seq 1 10); do
   version_output=$(kubectl exec deploy/k8s-httpcache -- /usr/sbin/varnishd -V 2>&1 || true)
-  printf '%s\n' "$version_output" | grep -qE '(varnish|vinyl)-[0-9]+' && break
+  printf '%s\n' "$version_output" | grep -qE '(varnish|vinyl(-cache)?)-[0-9]+' && break
   sleep 2
 done
-major=$(printf '%s\n' "$version_output" | grep -oE '(varnish|vinyl)-[0-9]+' | head -n1 | grep -oE '[0-9]+' || true)
+major=$(printf '%s\n' "$version_output" | grep -oE '(varnish|vinyl(-cache)?)-[0-9]+' | head -n1 | grep -oE '[0-9]+$' || true)
 if [ -z "$major" ]; then
   echo "SKIP: could not determine cache version from deployment/k8s-httpcache"
   exit 0

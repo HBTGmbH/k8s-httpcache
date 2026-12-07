@@ -431,11 +431,14 @@ func (m *Manager) SetRedactor(r *redact.Redactor) {
 // vclReloadPrefix is the naming prefix for VCL objects loaded by k8s-httpcache.
 const vclReloadPrefix = "kv_reload_"
 
-// versionRe matches "varnish-<major>." or "vinyl-<major>." version strings.
-var versionRe = regexp.MustCompile(`(?:varnish|vinyl)-(\d+)\.`)
+// versionRe matches "varnish-<major>.", "vinyl-<major>." or
+// "vinyl-cache-<major>." version strings (vinyld 9.1.0 prints
+// "vinyld (vinyl-cache-9.1.0 revision ...)").
+var versionRe = regexp.MustCompile(`(?:varnish|vinyl(?:-cache)?)-(\d+)\.`)
 
-// trunkVersionRe matches "varnish-trunk" or "vinyl-trunk" (development branches).
-var trunkVersionRe = regexp.MustCompile(`(?:varnish|vinyl)-trunk\b`)
+// trunkVersionRe matches "varnish-trunk", "vinyl-trunk" or "vinyl-cache-trunk"
+// (development branches).
+var trunkVersionRe = regexp.MustCompile(`(?:varnish|vinyl(?:-cache)?)-trunk\b`)
 
 // trunkMajorVersion is the synthetic major version assigned to trunk builds.
 // It is set high so that trunk is always treated as the latest version.
