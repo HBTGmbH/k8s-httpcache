@@ -881,6 +881,8 @@ jobs:
       run: .github/test/topology-test.sh
     - name: Zero-downtime rollout restart
       run: .github/test/rollout-test.sh
+    - name: Process sandbox test
+      run: .github/test/sandbox-test.sh
     - name: TLS certificate test (Varnish 9)
       if: matrix.dockerfile == 'varnish9/Dockerfile' || matrix.race
       run: .github/test/tls-test.sh

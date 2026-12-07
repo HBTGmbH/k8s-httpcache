@@ -182,6 +182,7 @@ The CI runs E2E tests against a kind cluster. To run them locally:
    .github/test/drain-test.sh               # connection draining
    .github/test/topology-test.sh            # topology-aware routing
    .github/test/rollout-test.sh             # zero-downtime rollout (requires oha)
+   .github/test/sandbox-test.sh             # Landlock/seccomp enforced in the pod: probe denials and a --landlock=false control run
    .github/test/tls-test.sh                 # native Varnish 9 TLS: serve, rotate, fallback (Varnish 9 only)
    ```
 
