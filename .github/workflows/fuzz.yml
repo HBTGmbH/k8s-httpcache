@@ -97,7 +97,26 @@ jobs:
       uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
       with:
         go-version-file: go.mod
+    - name: Locate fuzz corpus
+      # Go keeps the inputs a fuzz run finds interesting (beyond the committed
+      # seeds in testdata/fuzz) under $GOCACHE/fuzz/<import path>/<Func>, and
+      # starts the next run from them. Carrying that directory from run to run
+      # makes fuzzing cumulative instead of restarting from the seeds each time.
+      id: corpus
+      env:
+        PKG: ${{ matrix.pkg }}
+        FUNC: ${{ matrix.func }}
+      run: echo "dir=$(go env GOCACHE)/fuzz/$(go list -m)/${PKG}/${FUNC}" >> "$GITHUB_OUTPUT"
+    - name: Restore fuzz corpus
+      # Each run saves under a new key; the prefix restores the newest corpus
+      # (this ref's own first, then main's).
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+      with:
+        path: ${{ steps.corpus.outputs.dir }}
+        key: fuzz-corpus-${{ matrix.func }}-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: fuzz-corpus-${{ matrix.func }}-
     - name: Fuzz
+      id: fuzz
       # Matrix values pass through env (not interpolated into the shell) so the
       # run block has no ${{ }} expansion. FUZZTIME falls back to 3m when the run
       # was not started manually.
@@ -106,6 +125,14 @@ jobs:
         FUNC: ${{ matrix.func }}
         FUZZTIME: ${{ inputs.fuzztime || '3m' }}
       run: go test -run='^$' -fuzz="^${FUNC}\$" -fuzztime="$FUZZTIME" "./${PKG}/"
+    - name: Save fuzz corpus
+      # Also after a crash: the corpus is still valid (the crashing input goes
+      # to testdata/fuzz, uploaded below). A corpus is a few hundred KB.
+      if: ${{ !cancelled() && steps.fuzz.outcome != 'skipped' }}
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+      with:
+        path: ${{ steps.corpus.outputs.dir }}
+        key: fuzz-corpus-${{ matrix.func }}-${{ github.run_id }}-${{ github.run_attempt }}
     - name: Upload crashers
       # On a crash, Go writes the failing input under testdata/fuzz/<Func>/; keep
       # it so the reproducer can be committed to the seed corpus.
