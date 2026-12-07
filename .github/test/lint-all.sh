@@ -49,7 +49,7 @@ echo "=== actionlint ==="
 actionlint
 
 echo "=== hadolint ==="
-hadolint .github/build/Dockerfile .github/test/*/Dockerfile
+hadolint .github/build/Dockerfile test/*/Dockerfile
 
 echo "=== helm lint ==="
 helm lint --strict charts/k8s-httpcache

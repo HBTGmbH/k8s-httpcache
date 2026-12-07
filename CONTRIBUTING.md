@@ -92,7 +92,7 @@ npx --yes markdownlint-cli --config .markdownlint.yaml "**/*.md"
 Dockerfiles are linted with [hadolint](https://github.com/hadolint/hadolint) and the Helm chart with `helm lint`. The rendered manifests are additionally checked for security/reliability best practices with [kube-linter](https://docs.kubelinter.io/) (config in [`.kube-linter.yaml`](.kube-linter.yaml)):
 
 ```bash
-hadolint .github/build/Dockerfile .github/test/*/Dockerfile
+hadolint .github/build/Dockerfile test/*/Dockerfile
 helm lint --strict charts/k8s-httpcache
 helm template charts/k8s-httpcache --set image.repository=ghcr.io/example/k8s-httpcache \
   | kube-linter lint --config .kube-linter.yaml -
@@ -146,7 +146,7 @@ The CI runs E2E tests against a kind cluster. To run them locally:
    CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags '-s -w -extldflags "-static" -buildid=' -o k8s-httpcache .
    mkdir -p .docker-context
    cp k8s-httpcache .docker-context/
-   docker build -f .github/test/varnish8/Dockerfile -t localhost/k8s-httpcache:test .docker-context
+   docker build -f test/varnish8/Dockerfile -t localhost/k8s-httpcache:test .docker-context
    kind load docker-image localhost/k8s-httpcache:test --name test
    ```
 
@@ -196,7 +196,7 @@ The CI runs E2E tests against a kind cluster. To run them locally:
    mkdir -p .docker-context \
      && CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags '-s -w -extldflags "-static" -buildid=' -o k8s-httpcache . \
      && cp k8s-httpcache .docker-context/ \
-     && docker build -t localhost/k8s-httpcache:test .docker-context -f .github/test/varnish8/Dockerfile \
+     && docker build -t localhost/k8s-httpcache:test .docker-context -f test/varnish8/Dockerfile \
      && kind load docker-image localhost/k8s-httpcache:test --name test \
      && kubectl rollout restart deployment/k8s-httpcache \
      && kubectl rollout status deployment/k8s-httpcache --timeout=120s

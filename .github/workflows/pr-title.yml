@@ -1,8 +1,12 @@
 name: PR Title
 
+# pull_request, not pull_request_target: GitHub blocks pull_request_target on
+# public repositories by default since December 2026 (every run ended in
+# startup_failure), and reading the title needs no more than this run's
+# read-only token.
 on:
-  pull_request_target:  # zizmor: ignore[dangerous-triggers]
-    types: [opened, edited, synchronize]
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number }}

@@ -97,7 +97,7 @@ grep -qF '"jsonpath": "$.appVersion"' "$rp_config" ||
   fail "${rp_config} does not target \$.appVersion; the chart's default image tag would keep rendering a never-published version"
 
 echo "=== script selftest: every pinned Dockerfile base image is covered by dependabot ==="
-# .github/test/varnish9-race/Dockerfile had no dependabot entry at all, so its
+# test/varnish9-race/Dockerfile had no dependabot entry at all, so its
 # varnish and golang pins were frozen while the varnish9 leg it mirrors kept
 # being bumped. Pin that every Dockerfile with a real (non-scratch) base image
 # lives in a directory dependabot actually visits.
@@ -108,7 +108,19 @@ while IFS= read -r dockerfile; do
   dir="/$(dirname "$dockerfile")"
   grep -qE "^[[:space:]]*(-[[:space:]]+|directory:[[:space:]]+)${dir}[[:space:]]*\$" "$dependabot" ||
     fail "${dockerfile} pins a base image but ${dependabot} never visits ${dir}; its base images are never updated"
-done < <(find .github -type f -name Dockerfile | sort)
+done < <(git ls-files -- 'Dockerfile' '*/Dockerfile' | sort)
+
+echo "=== script selftest: dependabot updates nothing under .github/ but the workflows ==="
+# GitHub refuses Dependabot pull requests that change files under .github/
+# for every ecosystem but github-actions (400 "The request contains invalid or
+# unauthorized changes"): the docker and npm manifests there got no update PR
+# from May 2026 until they moved to test/ and tools/.
+under_github="$(awk '
+  /^[[:space:]]*-[[:space:]]+package-ecosystem:/ { eco = $NF }
+  eco != "github-actions" && /^[[:space:]]*(-[[:space:]]+|directory:[[:space:]]+)\/\.github/ { print eco ": " $NF }
+' "$dependabot")"
+[ -z "$under_github" ] ||
+  fail "${dependabot} points these updates under .github/, where Dependabot can't open pull requests: ${under_github}"
 
 echo "=== script selftest: the race E2E leg mirrors the varnish9 leg's image ==="
 # The race leg only reproduces the varnish9 leg under -race if both run the
@@ -118,9 +130,9 @@ echo "=== script selftest: the race E2E leg mirrors the varnish9 leg's image ===
 varnish_pin() {
   awk 'toupper($1) == "FROM" && $2 ~ /^varnish:/ { print $2; exit }' "$1"
 }
-v9_pin="$(varnish_pin .github/test/varnish9/Dockerfile)"
-v9_race_pin="$(varnish_pin .github/test/varnish9-race/Dockerfile)"
-[ -n "$v9_pin" ] || fail "no varnish base image found in .github/test/varnish9/Dockerfile"
+v9_pin="$(varnish_pin test/varnish9/Dockerfile)"
+v9_race_pin="$(varnish_pin test/varnish9-race/Dockerfile)"
+[ -n "$v9_pin" ] || fail "no varnish base image found in test/varnish9/Dockerfile"
 [ "$v9_pin" = "$v9_race_pin" ] ||
   fail "varnish9 pins ${v9_pin} but varnish9-race pins ${v9_race_pin}; the race leg no longer mirrors the varnish9 leg"
 

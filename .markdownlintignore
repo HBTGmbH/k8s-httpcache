@@ -2,5 +2,5 @@
 # lines) is controlled by the tool, not us, and they are not hand-authored.
 **/CHANGELOG.md
 
-# Dependency READMEs from the pinned markdownlint-cli install (.github/markdownlint).
+# Dependency READMEs from the pinned markdownlint-cli install (tools/markdownlint).
 node_modules/
