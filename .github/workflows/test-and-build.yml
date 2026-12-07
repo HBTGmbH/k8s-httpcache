@@ -60,6 +60,10 @@ jobs:
             - 'go.sum'
           ci:
             - '.github/**'
+            # The E2E images and the pinned markdownlint-cli (outside .github/
+            # so Dependabot can update them).
+            - 'test/**'
+            - 'tools/**'
             # The script selftests assert the release-please wiring (chart
             # appVersion sync), so a change to it has to run them.
             - 'release-please-config.json'
@@ -348,15 +352,15 @@ jobs:
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
       id: markdownlint
       with:
-        path: .github/markdownlint/node_modules
-        key: markdownlint-cli-${{ hashFiles('.github/markdownlint/package-lock.json') }}
+        path: tools/markdownlint/node_modules
+        key: markdownlint-cli-${{ hashFiles('tools/markdownlint/package-lock.json') }}
     - name: Install markdownlint-cli
       if: >-
         (startsWith(github.ref, 'refs/tags/') ||
         needs.changes.outputs.md == 'true' ||
         needs.changes.outputs.ci == 'true') &&
         steps.markdownlint.outputs.cache-hit != 'true'
-      working-directory: .github/markdownlint
+      working-directory: tools/markdownlint
       run: npm ci
     - name: Save markdownlint-cli
       if: >-
@@ -366,14 +370,14 @@ jobs:
         steps.markdownlint.outputs.cache-hit != 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
       with:
-        path: .github/markdownlint/node_modules
-        key: markdownlint-cli-${{ hashFiles('.github/markdownlint/package-lock.json') }}
+        path: tools/markdownlint/node_modules
+        key: markdownlint-cli-${{ hashFiles('tools/markdownlint/package-lock.json') }}
     - name: Markdown lint
       if: >-
         startsWith(github.ref, 'refs/tags/') ||
         needs.changes.outputs.md == 'true' ||
         needs.changes.outputs.ci == 'true'
-      run: .github/markdownlint/node_modules/.bin/markdownlint --config .markdownlint.yaml "**/*.md"
+      run: tools/markdownlint/node_modules/.bin/markdownlint --config .markdownlint.yaml "**/*.md"
     - name: Typos (spell check)
       # Repo-wide spell check across all file types (misspell only covers .go).
       # Project jargon and excludes are allowlisted in typos.toml.
@@ -416,7 +420,7 @@ jobs:
       if: >-
         startsWith(github.ref, 'refs/tags/') ||
         needs.changes.outputs.ci == 'true'
-      run: ~/tools/hadolint .github/build/Dockerfile .github/test/*/Dockerfile
+      run: ~/tools/hadolint .github/build/Dockerfile test/*/Dockerfile
     - name: Helm lint
       if: >-
         startsWith(github.ref, 'refs/tags/') ||
@@ -779,11 +783,11 @@ jobs:
       run: |
         if [ "$RACE" = "true" ]; then
           # Multi-stage: compiles the cgo -race binary from source in matching glibc.
-          docker build -f ".github/test/$DOCKERFILE" -t localhost/k8s-httpcache:test .
+          docker build -f "test/$DOCKERFILE" -t localhost/k8s-httpcache:test .
         else
           mkdir .docker-context
           cp k8s-httpcache-linux-amd64 .docker-context/
-          docker build -f ".github/test/$DOCKERFILE" \
+          docker build -f "test/$DOCKERFILE" \
             --build-arg BINARY=k8s-httpcache-linux-amd64 \
             -t localhost/k8s-httpcache:test .docker-context
         fi

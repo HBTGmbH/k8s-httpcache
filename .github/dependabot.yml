@@ -1,5 +1,10 @@
 version: 2
 updates:
+# Every manifest Dependabot updates lives outside .github/ (test/, tools/):
+# since May 2026 GitHub refuses Dependabot pull requests that change files
+# under .github/ for any ecosystem but github-actions ("400 The request
+# contains invalid or unauthorized changes"), so no docker or npm update PR
+# was opened while they lived there. script-selftest.sh pins this.
 # Each Varnish major version is tested separately in the CI matrix.
 # We treat Varnish 6 differently because we only want its 6.0.x updates,
 # not the 6.6.x, which also exists in Docker Hub (but was uploaded more
@@ -9,7 +14,7 @@ updates:
 # varnish8: minor + patch
 # varnish9: minor + patch, covering both the plain and the race-detector leg
 - package-ecosystem: docker
-  directory: /.github/test/varnish6
+  directory: /test/varnish6
   schedule:
     interval: weekly
   cooldown:
@@ -21,7 +26,7 @@ updates:
     - "version-update:semver-minor"
 
 - package-ecosystem: docker
-  directory: /.github/test/varnish7
+  directory: /test/varnish7
   schedule:
     interval: weekly
   cooldown:
@@ -32,7 +37,7 @@ updates:
     - "version-update:semver-major"
 
 - package-ecosystem: docker
-  directory: /.github/test/varnish8
+  directory: /test/varnish8
   schedule:
     interval: weekly
   cooldown:
@@ -47,12 +52,12 @@ updates:
 # .github/test/script-selftest.sh). It also has its own golang build stage.
 # Both directories therefore share one entry, and group-by: dependency-name
 # makes dependabot raise a single PR per dependency across them, so the two
-# varnish pins can never drift apart. Listing only /.github/test/varnish9 left
+# varnish pins can never drift apart. Listing only /test/varnish9 left
 # the race leg's base images frozen forever.
 - package-ecosystem: docker
   directories:
-  - /.github/test/varnish9
-  - /.github/test/varnish9-race
+  - /test/varnish9
+  - /test/varnish9-race
   schedule:
     interval: weekly
   cooldown:
@@ -91,7 +96,7 @@ updates:
 
 # Pinned markdownlint-cli used by the Markdown lint CI step (see test-and-build.yml).
 - package-ecosystem: npm
-  directory: /.github/markdownlint
+  directory: /tools/markdownlint
   schedule:
     interval: weekly
   cooldown:

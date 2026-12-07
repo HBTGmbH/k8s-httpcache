@@ -6,7 +6,7 @@
 # are checked in or worth excluding explicitly.
 extend-exclude = [
   "CHANGELOG.md",
-  ".github/markdownlint/node_modules/",
+  "tools/markdownlint/node_modules/",
 ]
 
 [default]
