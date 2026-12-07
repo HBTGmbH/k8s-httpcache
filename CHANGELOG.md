@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.4.0](https://github.com/HBTGmbH/k8s-httpcache/compare/v1.3.0...v1.4.0) (2026-12-07)
+
+
+### Features
+
+* **sandbox:** confine the controller with Landlock and a seccomp filter once varnishd runs ([#106](https://github.com/HBTGmbH/k8s-httpcache/issues/106)) ([e4307e3](https://github.com/HBTGmbH/k8s-httpcache/commit/e4307e356aea0f6632a62e229acb86866b186931))
+* **sandbox:** start varnishd under its own Landlock policy that denies the controller's credentials and allows executing only varnishd, the shell, rm and the C toolchain ([#107](https://github.com/HBTGmbH/k8s-httpcache/issues/107)) ([25f61e6](https://github.com/HBTGmbH/k8s-httpcache/commit/25f61e6231ab6d7224ae66a4f6cc5bcbf07978c4))
+
+
+### Bug Fixes
+
+* **config:** reject https listener as broadcast fan-out target ([b459a87](https://github.com/HBTGmbH/k8s-httpcache/commit/b459a870cc029737ca42e0dd4a1c2a7625bf3479))
+* **shutdown:** stop VCL reloads before draining so a reload abandoned by the signal can no longer undo the drain or lose its VCL file ([#108](https://github.com/HBTGmbH/k8s-httpcache/issues/108)) ([7df11ec](https://github.com/HBTGmbH/k8s-httpcache/commit/7df11ecb15b3a0ce5336bb30a989a3c39ad9c856))
+
 ## [1.3.0](https://github.com/HBTGmbH/k8s-httpcache/compare/v1.2.4...v1.3.0) (2026-07-28)
 
 
