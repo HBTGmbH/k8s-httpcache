@@ -31,7 +31,7 @@ A replacement for [kube-httpcache](https://github.com/mittwald/kube-httpcache) w
 - Prometheus metrics for VCL reloads, endpoint counts, broadcast stats, and more - plus a built-in [varnishstat exporter](#varnishstat-exporter), so no separate `prometheus-varnish-exporter` sidecar is needed
 - [ExternalName service](#externalname-services) support for hostname-based backends
   - https://github.com/mittwald/kube-httpcache/issues/39
-- Native [frontend TLS/HTTPS termination](#tls--https) (Varnish 9+) with certificates from `kubernetes.io/tls` Secrets ([`--tls-cert`](#tls--https)), hot-rotated on renewal without restarting Varnish (cache stays warm), with SNI for multiple certificates
+- Native [frontend TLS/HTTPS termination](#tls--https) (Varnish Cache 9+, not Vinyl Cache) with certificates from `kubernetes.io/tls` Secrets ([`--tls-cert`](#tls--https)), hot-rotated on renewal without restarting Varnish (cache stays warm), with SNI for multiple certificates
 - Template values from Kubernetes ConfigMaps ([`--values`](#values-specification)), Secrets ([`--secrets`](#secrets-specification)), or mounted directories ([`--values-dir`](#values-from-directories)), dynamically reloaded on changes
 - Secret values and TLS private keys are automatically [redacted](#security-considerations) from varnishd and varnishncsa output, varnishadm responses, error messages, and Kubernetes Events
 - A [process sandbox](#process-sandbox) (Landlock and seccomp) that the controller applies to itself once varnishd runs: file access only to the paths it needs, execution only of varnishadm/varnishstat/varnishncsa, TCP bind only to its own ports
@@ -263,7 +263,7 @@ k8s-httpcache [flags] [-- varnishd-args...]
 | `--backend-selector` | | Label selector for automatic backend discovery (repeatable). See [Dynamic backend discovery](#dynamic-backend-discovery). |
 | `--values` | | ConfigMap to watch for template values (repeatable). See [Values specification](#values-specification). |
 | `--secrets` | | Secret to watch for template values (repeatable). See [Secrets specification](#secrets-specification). |
-| `--tls-cert` | | `kubernetes.io/tls` Secret to install as a frontend TLS certificate (Varnish 9+, repeatable). See [TLS / HTTPS](#tls--https). |
+| `--tls-cert` | | `kubernetes.io/tls` Secret to install as a frontend TLS certificate (Varnish Cache 9+, not Vinyl Cache; repeatable). See [TLS / HTTPS](#tls--https). |
 | `--values-dir` | | Directory to poll for YAML template values (repeatable). See [Values from directories](#values-from-directories). |
 | `--values-dir-poll-interval` | `5s` | Poll interval for `--values-dir` directories (only effective when `--values-dir-watch` is enabled; otherwise the directories are read once at startup) |
 | `--exclude-annotations` | | Annotation keys or prefixes to exclude from backend annotations (repeatable; trailing `*` for prefix match, e.g. `kubectl.kubernetes.io/*`). `kubectl.kubernetes.io/last-applied-configuration` is always excluded by default. |
@@ -1062,7 +1062,7 @@ sub vcl_synth {
 
 Varnish Cache **9.0** introduced native, in-core TLS. k8s-httpcache uses it to terminate HTTPS at the frontend, loading certificates from Kubernetes `kubernetes.io/tls` Secrets and rotating them **without restarting Varnish** (the cache stays warm).
 
-> **Requires Varnish/Vinyl major version ≥ 9** (and a TLS-enabled build). Starting with `--tls-cert` on an older version is a fatal error.
+> **Requires Varnish Cache major version ≥ 9** (and a TLS-enabled build). Starting with `--tls-cert` on an older version is a fatal error. **Vinyl Cache has no native TLS:** `vinyld` (9.1) rejects the `https` listener protocol with `Unknown protocol 'https'` and exits at startup, so terminate TLS in front of Vinyl Cache (an ingress controller, a load balancer, or a sidecar) instead.
 
 ### How it works
 

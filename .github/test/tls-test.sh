@@ -61,6 +61,12 @@ if [ -z "$major" ]; then
   echo "SKIP: could not determine cache version from deployment/k8s-httpcache"
   exit 0
 fi
+# Vinyl Cache has no native TLS: vinyld 9.1 rejects the https listener
+# protocol ("Unknown protocol 'https'") and exits.
+if printf '%s\n' "$version_output" | grep -qE 'vinyl(-cache)?-[0-9]'; then
+  echo "SKIP: native TLS requires Varnish Cache 9+; Vinyl Cache has none (detected: $(printf '%s\n' "$version_output" | grep -oE 'vinyl(-cache)?-[0-9.]+' | head -n1))"
+  exit 0
+fi
 if [ "$major" -lt 9 ]; then
   echo "SKIP: native TLS requires Varnish 9+ (detected major $major)"
   exit 0

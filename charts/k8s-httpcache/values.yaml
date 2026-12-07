@@ -56,7 +56,7 @@ vclTemplate: /etc/k8s-httpcache/vcl.tmpl
 # -- Varnish listen addresses (repeatable).
 # Each entry is passed as --listen-addr value.
 # Example: ["http=:8080,HTTP", "https=:8443,PROXY"]
-# For native frontend TLS (Varnish 9+), add an https listener and configure
+# For native frontend TLS (Varnish Cache 9+; Vinyl Cache has none), add an https listener and configure
 # tlsCerts below, e.g. ["http=:8080,http", "https=:8443,https"].
 # Default (empty list): the application default "http=:8080,HTTP" is used.
 listenAddrs: []
@@ -94,7 +94,7 @@ secrets: []
 # - name: mysecrets
 #   secret: my-secret
 
-# -- kubernetes.io/tls Secrets to install as frontend TLS certificates (Varnish 9+, repeatable).
+# -- kubernetes.io/tls Secrets to install as frontend TLS certificates (Varnish Cache 9+, not Vinyl Cache; repeatable).
 # Each entry: { name, secret } where secret references a Secret with tls.crt/tls.key
 # (e.g. produced by cert-manager). Generates --tls-cert=name:secret.
 # Requires an https listener in listenAddrs (e.g. "https=:8443,https").
