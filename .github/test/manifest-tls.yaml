@@ -128,6 +128,8 @@ spec:
               - ALL
         args:
         - --varnishd-path=/usr/sbin/varnishd
+        - --varnishadm-path=/usr/bin/varnishadm
+        - --varnishstat-path=/usr/bin/varnishstat
         - --service-name=k8s-httpcache-tls
         - --namespace=$(NAMESPACE)
         - --vcl-template=/etc/k8s-httpcache/vcl.tmpl
