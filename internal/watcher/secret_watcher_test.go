@@ -136,19 +136,20 @@ func TestSecretWatcherDeleted(t *testing.T) {
 	t.Parallel()
 	secret := makeSecret("my-secret", map[string][]byte{"key": []byte("value")})
 	clientset := fake.NewClientset(secret)
+	watching := watchStarted(clientset, "secrets")
 	w := NewSecretWatcher(clientset, "default", "my-secret")
 
 	ctx := t.Context()
 	go func() { _ = w.Run(ctx) }()
 
 	// Initial: has data.
-	waitForWatch()
 	data := readSecretChanges(t, w)
 	if data["key"] != "value" {
 		t.Fatalf("expected key=value, got %v", data)
 	}
 
 	// Delete the Secret.
+	awaitWatch(t, watching)
 	err := clientset.CoreV1().Secrets("default").Delete(ctx, "my-secret", metav1.DeleteOptions{})
 	if err != nil {
 		t.Fatalf("deleting Secret: %v", err)

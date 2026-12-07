@@ -141,17 +141,18 @@ func TestTLSCertWatcherDeleted(t *testing.T) {
 		tlsKeyKey:  []byte("KEY"),
 	})
 	clientset := fake.NewClientset(secret)
+	watching := watchStarted(clientset, "secrets")
 	w := NewTLSCertWatcher(clientset, "default", "my-tls")
 
 	ctx := t.Context()
 	go func() { _ = w.Run(ctx) }()
 
-	waitForWatch()
 	data := readTLSCertChanges(t, w)
 	if data.Empty() {
 		t.Fatalf("expected non-empty initial data, got %+v", data)
 	}
 
+	awaitWatch(t, watching)
 	err := clientset.CoreV1().Secrets("default").Delete(ctx, "my-tls", metav1.DeleteOptions{})
 	if err != nil {
 		t.Fatalf("deleting Secret: %v", err)

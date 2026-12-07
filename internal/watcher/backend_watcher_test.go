@@ -12,7 +12,9 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	discoveryv1 "k8s.io/api/discovery/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/watch"
 	"k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 )
 
 // syncBuffer is a goroutine-safe wrapper around [bytes.Buffer] for use
@@ -51,8 +53,51 @@ func (b *syncBuffer) Reset() {
 // events, but the fake clientset delivers only to currently registered
 // watchers.  A brief pause after reading the initial state gives the
 // informer goroutine time to call Watch and register with the tracker.
+// A late watch still sees objects created or updated in the meantime (the
+// tracker replays them), but never a deletion: tests that delete an object
+// the watcher has listed wait with watchStarted and awaitWatch instead.
 func waitForWatch() {
 	time.Sleep(100 * time.Millisecond)
+}
+
+// watchStarted returns a channel that is closed once cs has registered a
+// watch on resource with its object tracker. Call it before the watcher runs.
+//
+// An informer reports synced after its List and only then starts its Watch,
+// and the fake tracker sends an event only to the watches registered at that
+// moment. When the watch starts, the tracker replays the objects created or
+// updated since the List - but a deleted object is gone, so a deletion in that
+// gap is never delivered and the test waits for an update that cannot come.
+func watchStarted(cs *fake.Clientset, resource string) <-chan struct{} {
+	started := make(chan struct{})
+	var once sync.Once
+	cs.PrependWatchReactor(resource, func(action k8stesting.Action) (bool, watch.Interface, error) {
+		// What the clientset's default watch reactor does, then report it.
+		var opts metav1.ListOptions
+		if wa, ok := action.(k8stesting.WatchActionImpl); ok {
+			opts = wa.ListOptions
+		}
+		w, err := cs.Tracker().Watch(action.GetResource(), action.GetNamespace(), opts)
+		if err != nil {
+			return false, nil, err //nolint:wrapcheck // passed through like the default reactor
+		}
+		once.Do(func() { close(started) })
+
+		return true, w, nil
+	})
+
+	return started
+}
+
+// awaitWatch waits until the watch reported by started (see watchStarted) is
+// registered, so an object deleted next reaches the watcher.
+func awaitWatch(t *testing.T, started <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-started:
+	case <-time.After(30 * time.Second):
+		t.Fatal("timeout waiting for the informer to start its watch")
+	}
 }
 
 // readBackendChanges reads from the BackendWatcher's Changes channel with a
@@ -430,19 +475,20 @@ func TestBackendWatcherServiceDeleted(t *testing.T) {
 	t.Parallel()
 	svc := makeService(corev1.ServiceTypeExternalName, "api.example.com")
 	clientset := fake.NewClientset(svc)
+	watching := watchStarted(clientset, "services")
 	bw := NewBackendWatcher(clientset, "default", "svc", "8080")
 
 	ctx := t.Context()
 	go func() { _ = bw.Run(ctx) }()
 
 	// Initial: ExternalName endpoint.
-	waitForWatch()
 	eps := readBackendChanges(t, bw)
 	if len(eps) != 1 {
 		t.Fatalf("expected 1 endpoint, got %d", len(eps))
 	}
 
 	// Delete the service.
+	awaitWatch(t, watching)
 	err := clientset.CoreV1().Services("default").Delete(ctx, "svc", metav1.DeleteOptions{})
 	if err != nil {
 		t.Fatalf("deleting Service: %v", err)
@@ -589,19 +635,20 @@ func TestBackendWatcherExternalNameDeletedAndRecreated(t *testing.T) {
 	t.Parallel()
 	svc := makeService(corev1.ServiceTypeExternalName, "api.example.com")
 	clientset := fake.NewClientset(svc)
+	watching := watchStarted(clientset, "services")
 	bw := NewBackendWatcher(clientset, "default", "svc", "8080")
 
 	ctx := t.Context()
 	go func() { _ = bw.Run(ctx) }()
 
 	// Initial: ExternalName endpoint.
-	waitForWatch()
 	eps := readBackendChanges(t, bw)
 	if len(eps) != 1 || eps[0].Host != "api.example.com" {
 		t.Fatalf("expected api.example.com, got %v", eps)
 	}
 
 	// Delete the service.
+	awaitWatch(t, watching)
 	err := clientset.CoreV1().Services("default").Delete(ctx, "svc", metav1.DeleteOptions{})
 	if err != nil {
 		t.Fatalf("deleting Service: %v", err)
@@ -766,6 +813,7 @@ func TestBackendWatcherWarnEndpointsBecomeEmpty(t *testing.T) {
 
 	svc := makeService(corev1.ServiceTypeExternalName, "api.example.com")
 	clientset := fake.NewClientset(svc)
+	watching := watchStarted(clientset, "services")
 	bw := NewBackendWatcher(clientset, "default", "svc", "8080")
 	bw.log = logger
 
@@ -773,7 +821,6 @@ func TestBackendWatcherWarnEndpointsBecomeEmpty(t *testing.T) {
 	go func() { _ = bw.Run(ctx) }()
 
 	// Initial: 1 endpoint - no empty-endpoint warning expected.
-	waitForWatch()
 	eps := readBackendChanges(t, bw)
 	if len(eps) != 1 {
 		t.Fatalf("expected 1 endpoint, got %d", len(eps))
@@ -786,6 +833,7 @@ func TestBackendWatcherWarnEndpointsBecomeEmpty(t *testing.T) {
 
 	// Delete the Service → endpoints become empty.
 	buf.Reset()
+	awaitWatch(t, watching)
 	err := clientset.CoreV1().Services("default").Delete(ctx, "svc", metav1.DeleteOptions{})
 	if err != nil {
 		t.Fatalf("deleting Service: %v", err)
@@ -1373,19 +1421,20 @@ func TestBackendWatcherServiceDeletedRecreatedDifferentType(t *testing.T) {
 	)
 
 	clientset := fake.NewClientset(svc, slice)
+	watching := watchStarted(clientset, "services")
 	bw := NewBackendWatcher(clientset, "default", "svc", "8080")
 
 	ctx := t.Context()
 	go func() { _ = bw.Run(ctx) }()
 
 	// Initial: ClusterIP endpoint.
-	waitForWatch()
 	eps := readBackendChanges(t, bw)
 	if len(eps) != 1 || eps[0].Host != "10.0.0.1" {
 		t.Fatalf("expected ClusterIP endpoint 10.0.0.1, got %v", eps)
 	}
 
 	// Delete the service.
+	awaitWatch(t, watching)
 	err := clientset.CoreV1().Services("default").Delete(ctx, "svc", metav1.DeleteOptions{})
 	if err != nil {
 		t.Fatalf("deleting Service: %v", err)
@@ -1912,6 +1961,7 @@ func TestBackendWatcherServiceDeletionClearsMetadata(t *testing.T) {
 
 	// No EndpointSlice: the Service exists with zero ready endpoints.
 	clientset := fake.NewClientset(svc)
+	watching := watchStarted(clientset, "services")
 	bw := NewBackendWatcher(clientset, "default", "svc", "8080")
 
 	ctx := t.Context()
@@ -1925,6 +1975,7 @@ func TestBackendWatcherServiceDeletionClearsMetadata(t *testing.T) {
 		t.Fatalf("initial Labels = %v, want team=x", st.Labels)
 	}
 
+	awaitWatch(t, watching)
 	err := clientset.CoreV1().Services("default").Delete(ctx, "svc", metav1.DeleteOptions{})
 	if err != nil {
 		t.Fatalf("deleting Service: %v", err)

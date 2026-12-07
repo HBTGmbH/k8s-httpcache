@@ -137,19 +137,20 @@ func TestConfigMapWatcherDeleted(t *testing.T) {
 	t.Parallel()
 	cm := makeConfigMap("my-cm", map[string]string{"key": "value"})
 	clientset := fake.NewClientset(cm)
+	watching := watchStarted(clientset, "configmaps")
 	w := NewConfigMapWatcher(clientset, "default", "my-cm")
 
 	ctx := t.Context()
 	go func() { _ = w.Run(ctx) }()
 
 	// Initial: has data.
-	waitForWatch()
 	data := readConfigMapChanges(t, w)
 	if data["key"] != "value" {
 		t.Fatalf("expected key=value, got %v", data)
 	}
 
 	// Delete the ConfigMap.
+	awaitWatch(t, watching)
 	err := clientset.CoreV1().ConfigMaps("default").Delete(ctx, "my-cm", metav1.DeleteOptions{})
 	if err != nil {
 		t.Fatalf("deleting ConfigMap: %v", err)
