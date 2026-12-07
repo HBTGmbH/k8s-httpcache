@@ -675,21 +675,12 @@ jobs:
         else
           echo "value=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
         fi
-    - name: Cache binaries
-      id: cache
-      # zizmor: ignore[cache-poisoning]
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
-      with:
-        path: k8s-httpcache-linux-*
-        key: binaries-${{ steps.version.outputs.value }}-${{ hashFiles('**/*.go', 'go.mod', 'go.sum') }}
     - name: Setup Go
-      if: steps.cache.outputs.cache-hit != 'true'
       # zizmor: ignore[cache-poisoning]
       uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
       with:
         go-version-file: go.mod
     - name: Build binaries
-      if: steps.cache.outputs.cache-hit != 'true'
       env:
         VERSION: ${{ steps.version.outputs.value }}
       run: |
