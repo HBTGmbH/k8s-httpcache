@@ -36,7 +36,7 @@ jobs:
         # Scope the token to exactly what release-please needs.
         permission-contents: write
         permission-pull-requests: write
-    - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7  # v5.0.0
+    - uses: googleapis/release-please-action@551209b7dd10cb61b2fbcdce28aa097d1e689759  # v5.0.3
       id: release
       with:
         token: ${{ steps.app-token.outputs.token }}
@@ -57,7 +57,7 @@ jobs:
     - name: Set up Helm
       uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e  # v5.1.0
       with:
-        version: v4.3.2
+        version: v4.3.3
     - name: Log in to GHCR
       env:
         GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}

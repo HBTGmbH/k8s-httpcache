@@ -467,6 +467,7 @@ func statusHandler(store *statusStore) http.HandlerFunc {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
+		//nolint:errchkjson // best-effort JSON response; nothing to do if encoding fails
 		_ = json.NewEncoder(w).Encode(store.snapshot())
 	}
 }

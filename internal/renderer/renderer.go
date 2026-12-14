@@ -97,18 +97,6 @@ type Renderer struct {
 	drainPlacementWarned bool
 }
 
-// SetDrainBackend configures the renderer to auto-inject drain VCL using the
-// given backend name. An empty name disables injection.
-func (r *Renderer) SetDrainBackend(name string) {
-	r.drainBackend = name
-}
-
-// SetLocalZone sets the topology zone of the local Varnish pod, made available
-// as .LocalZone in templates for zone-aware routing decisions.
-func (r *Renderer) SetLocalZone(zone string) {
-	r.localZone = zone
-}
-
 // Template function library names accepted by [New], mirroring the values
 // --template-funcs validates in internal/config.
 const (
@@ -150,6 +138,18 @@ func New(templatePath, delimLeft, delimRight, templateFuncs string) (*Renderer, 
 	}
 
 	return &Renderer{tmpl: tmpl, templatePath: templatePath, funcMap: funcMap, delimLeft: delimLeft, delimRight: delimRight}, nil
+}
+
+// SetDrainBackend configures the renderer to auto-inject drain VCL using the
+// given backend name. An empty name disables injection.
+func (r *Renderer) SetDrainBackend(name string) {
+	r.drainBackend = name
+}
+
+// SetLocalZone sets the topology zone of the local Varnish pod, made available
+// as .LocalZone in templates for zone-aware routing decisions.
+func (r *Renderer) SetLocalZone(zone string) {
+	r.localZone = zone
 }
 
 // Reload re-reads and re-parses the template file from disk.

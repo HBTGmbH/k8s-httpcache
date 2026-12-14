@@ -402,7 +402,7 @@ curl -s http://localhost:9101/status | jq .
 ```json
 {
   "version": "1.3.0",
-  "goVersion": "go1.27.4",
+  "goVersion": "go1.27.5",
   "varnishMajorVersion": 8,
   "serviceName": "k8s-httpcache",
   "serviceNamespace": "default",

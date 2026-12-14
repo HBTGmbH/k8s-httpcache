@@ -179,7 +179,7 @@ jobs:
         needs.changes.outputs.ci == 'true'
       uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a  # v9.3.0
       with:
-        version: v2.15.0
+        version: v2.16.0
     - name: Verify go.mod is tidy
       if: >-
         startsWith(github.ref, 'refs/tags/') ||
@@ -201,7 +201,7 @@ jobs:
           ~/go/bin/deadcode
           ~/go/bin/nilaway
           ~/go/bin/shfmt
-        key: analysis-tools-govulncheck-1.10.0-deadcode-0.53.0-nilaway-20261202182446-ebc0be1f5d12-shfmt-3.15.0
+        key: analysis-tools-govulncheck-1.11.0-deadcode-0.54.0-nilaway-20261213234709-e1d86f105b6d-shfmt-3.15.0
     - name: Install analysis tools
       if: >-
         (startsWith(github.ref, 'refs/tags/') ||
@@ -209,9 +209,9 @@ jobs:
         needs.changes.outputs.ci == 'true') &&
         steps.analysis-tools.outputs.cache-hit != 'true'
       run: |
-        go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
-        go install golang.org/x/tools/cmd/deadcode@v0.53.0
-        go install go.uber.org/nilaway/cmd/nilaway@v0.0.0-20261202182446-ebc0be1f5d12
+        go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+        go install golang.org/x/tools/cmd/deadcode@v0.54.0
+        go install go.uber.org/nilaway/cmd/nilaway@v0.0.0-20261213234709-e1d86f105b6d
         go install mvdan.cc/sh/v3/cmd/shfmt@v3.15.0
     - name: Save analysis tools
       if: >-
@@ -226,7 +226,7 @@ jobs:
           ~/go/bin/deadcode
           ~/go/bin/nilaway
           ~/go/bin/shfmt
-        key: analysis-tools-govulncheck-1.10.0-deadcode-0.53.0-nilaway-20261202182446-ebc0be1f5d12-shfmt-3.15.0
+        key: analysis-tools-govulncheck-1.11.0-deadcode-0.54.0-nilaway-20261213234709-e1d86f105b6d-shfmt-3.15.0
     - name: Run govulncheck
       if: >-
         startsWith(github.ref, 'refs/tags/') ||
@@ -397,7 +397,7 @@ jobs:
       id: hadolint
       with:
         path: ~/tools/hadolint
-        key: hadolint-2.15.1-linux-amd64
+        key: hadolint-2.16.1-linux-amd64
     - name: Install hadolint
       if: >-
         (startsWith(github.ref, 'refs/tags/') ||
@@ -405,7 +405,7 @@ jobs:
         steps.hadolint.outputs.cache-hit != 'true'
       run: |
         mkdir -p ~/tools
-        curl -sfL -o ~/tools/hadolint https://github.com/hadolint/hadolint/releases/download/v2.15.1/hadolint-linux-x86_64
+        curl -sfL -o ~/tools/hadolint https://github.com/hadolint/hadolint/releases/download/v2.16.1/hadolint-linux-x86_64
         chmod +x ~/tools/hadolint
     - name: Save hadolint
       if: >-
@@ -415,7 +415,7 @@ jobs:
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
       with:
         path: ~/tools/hadolint
-        key: hadolint-2.15.1-linux-amd64
+        key: hadolint-2.16.1-linux-amd64
     - name: Hadolint
       if: >-
         startsWith(github.ref, 'refs/tags/') ||
@@ -968,7 +968,7 @@ jobs:
       uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
       with:
         version: v0.39.1
-        driver-opts: image=moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
+        driver-opts: image=moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
         cache-binary: false
     - name: Docker Login
       uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # v4.8.0
